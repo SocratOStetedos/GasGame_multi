@@ -1,0 +1,678 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8"/>
+<title>Mastermind – GasGame</title>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Rajdhani:wght@400;600;700&display=swap" rel="stylesheet"/>
+<link rel="stylesheet" href="multiplayer.css">
+<style>
+#mySecret{display:none;align-items:center;gap:10px;font-family:'Share Tech Mono',monospace;font-size:.72rem;color:var(--muted);letter-spacing:1px;}
+#mySecret .peg{width:22px;height:22px;}
+.row.pending .feedback{opacity:.45;}
+:root{
+  --green:#00ff88;--dark:#020202;--card:#07110d;
+  --border:#0f2a1c;--text:#eafff5;--muted:#4a7a60;
+  --glow:0 0 20px rgba(0,255,136,.3);
+}
+*{box-sizing:border-box;margin:0;padding:0;}
+body{font-family:'Rajdhani',sans-serif;background:#020202;color:var(--text);min-height:100vh;}
+
+nav{
+  position:sticky;top:0;z-index:100;
+  background:rgba(2,2,2,.92);backdrop-filter:blur(10px);
+  border-bottom:1px solid var(--border);
+  display:flex;align-items:center;padding:0 24px;height:56px;gap:4px;
+}
+.nav-brand{font-family:'Share Tech Mono',monospace;color:var(--green);font-size:1.1rem;text-decoration:none;margin-right:auto;letter-spacing:2px;}
+.nav-brand span{color:#fff;}
+nav a:not(.nav-brand){color:var(--muted);text-decoration:none;font-size:.8rem;font-weight:600;letter-spacing:1px;padding:5px 10px;border:1px solid transparent;border-radius:4px;transition:.2s;text-transform:uppercase;}
+nav a:not(.nav-brand):hover{color:var(--green);border-color:var(--border);}
+.burger{display:none;background:none;border:none;color:var(--green);font-size:1.4rem;cursor:pointer;}
+@media(max-width:700px){
+  .nav-links{display:none;flex-direction:column;position:absolute;top:56px;left:0;right:0;background:rgba(2,2,2,.97);border-bottom:1px solid var(--border);padding:10px;gap:4px;z-index:99;}
+  .nav-links.open{display:flex;}
+  .burger{display:block;margin-left:auto;}
+}
+
+.page-header{text-align:center;padding:30px 20px 16px;}
+.page-header h1{font-family:'Share Tech Mono',monospace;color:var(--green);font-size:1.8rem;letter-spacing:4px;}
+.page-header p{color:var(--muted);font-size:.9rem;margin-top:6px;}
+
+.wrapper{
+  display:flex;justify-content:center;padding:10px 16px 40px;
+  gap:24px;flex-wrap:wrap;align-items:flex-start;
+}
+
+/* ── CONTROLS PANEL ── */
+.panel{
+  background:var(--card);border:1px solid var(--border);
+  border-radius:8px;padding:20px;width:220px;
+  font-size:.9rem;
+}
+.panel h3{font-family:'Share Tech Mono',monospace;color:var(--green);font-size:.75rem;letter-spacing:2px;margin-bottom:14px;text-transform:uppercase;}
+label{color:var(--muted);font-size:.82rem;display:block;margin-bottom:4px;}
+select,input[type=text]{
+  width:100%;background:#000;border:1px solid var(--border);
+  color:var(--text);padding:7px 10px;font-family:'Share Tech Mono',monospace;
+  font-size:.8rem;border-radius:3px;margin-bottom:12px;
+  appearance:none;
+}
+select:focus,input:focus{outline:none;border-color:var(--green);}
+.btn{
+  display:block;width:100%;background:transparent;border:1px solid var(--green);
+  color:var(--green);font-family:'Share Tech Mono',monospace;font-size:.75rem;
+  letter-spacing:1px;padding:9px;cursor:pointer;text-transform:uppercase;
+  transition:.2s;border-radius:3px;margin-bottom:8px;
+}
+.btn:hover{background:var(--green);color:#000;box-shadow:var(--glow);}
+.btn.secondary{border-color:var(--muted);color:var(--muted);}
+.btn.secondary:hover{background:var(--muted);color:#000;box-shadow:none;}
+.score-box{
+  background:#000;border:1px solid var(--border);border-radius:3px;
+  padding:10px;font-family:'Share Tech Mono',monospace;font-size:.75rem;
+  color:var(--muted);margin-top:4px;line-height:1.8;
+}
+.score-box .val{color:var(--green);}
+
+/* ── GAME BOARD ── */
+.board-area{display:flex;flex-direction:column;align-items:center;gap:12px;}
+
+#status-msg{
+  font-family:'Share Tech Mono',monospace;font-size:.85rem;
+  color:var(--green);letter-spacing:1px;text-align:center;
+  min-height:20px;
+}
+
+/* history rows */
+.history{
+  display:flex;flex-direction:column;gap:6px;
+  width:100%;max-width:460px;
+  max-height:400px;overflow-y:auto;
+}
+.row{
+  display:flex;align-items:center;gap:10px;
+  background:var(--card);border:1px solid var(--border);
+  border-radius:4px;padding:8px 10px;
+}
+.row-num{
+  font-family:'Share Tech Mono',monospace;font-size:.7rem;
+  color:var(--muted);width:18px;text-align:right;
+}
+.pegs{display:flex;gap:7px;}
+.peg{
+  width:32px;height:32px;border-radius:50%;
+  border:2px solid rgba(0,0,0,.4);
+  cursor:pointer;transition:.15s;
+  position:relative;
+}
+.peg.empty{background:#111;border-color:var(--border);}
+.peg.selected{box-shadow:0 0 0 3px var(--green);}
+
+.feedback{display:flex;flex-wrap:wrap;gap:4px;width:60px;margin-left:auto;}
+.fb-dot{width:13px;height:13px;border-radius:50%;border:1px solid #333;}
+.fb-black{background:#fff;border-color:#fff;}
+.fb-white{background:transparent;border-color:#888;}
+
+/* current guess row */
+.guess-row{
+  display:flex;align-items:center;gap:10px;
+  background:#000;border:1px solid var(--green);
+  border-radius:4px;padding:10px 12px;
+  max-width:460px;width:100%;
+}
+.guess-row .pegs .peg{width:38px;height:38px;cursor:pointer;}
+.guess-row .pegs .peg:hover:not(.locked){
+  transform:scale(1.1);border-color:var(--green);
+}
+.submit-btn{
+  margin-left:auto;background:transparent;border:1px solid var(--green);
+  color:var(--green);font-family:'Share Tech Mono',monospace;
+  font-size:.7rem;padding:8px 14px;cursor:pointer;
+  transition:.2s;white-space:nowrap;
+}
+.submit-btn:hover{background:var(--green);color:#000;}
+.submit-btn:disabled{opacity:.3;cursor:default;}
+
+/* color palette */
+.palette{
+  display:flex;gap:8px;flex-wrap:wrap;
+  justify-content:center;max-width:460px;
+}
+.pal-color{
+  width:36px;height:36px;border-radius:50%;
+  border:3px solid transparent;cursor:pointer;
+  transition:.15s;
+}
+.pal-color:hover{transform:scale(1.15);}
+.pal-color.active{border-color:var(--green);box-shadow:0 0 10px var(--green);}
+
+/* secret setup (2p) */
+.secret-setup{
+  display:none;flex-direction:column;align-items:center;
+  gap:12px;padding:20px;background:var(--card);
+  border:1px solid var(--green);border-radius:8px;
+  max-width:400px;
+}
+.secret-setup p{color:var(--muted);font-size:.85rem;text-align:center;}
+
+.reveal-overlay{
+  display:none;position:fixed;inset:0;
+  background:rgba(0,0,0,.85);z-index:200;
+  justify-content:center;align-items:center;flex-direction:column;gap:20px;
+}
+.reveal-overlay.show{display:flex;}
+.reveal-box{
+  background:var(--card);border:2px solid var(--green);border-radius:8px;
+  padding:30px 40px;text-align:center;
+}
+.reveal-box h2{font-family:'Share Tech Mono',monospace;color:var(--green);margin-bottom:12px;letter-spacing:2px;}
+.reveal-box .secret-pegs{display:flex;gap:10px;justify-content:center;margin-bottom:16px;}
+
+.color-names{display:none;}
+</style>
+</head>
+<body>
+
+<nav>
+  <a class="nav-brand" href="index.html">GAS<span>GAME</span></a>
+  <button class="burger" onclick="document.getElementById('nl').classList.toggle('open')">☰</button>
+  <div class="nav-links" id="nl">
+    <a href="morpion.html">Morpion</a>
+    <a href="mastermind.html" style="color:var(--green)">Mastermind</a>
+    <a href="puissance4.html">Puissance 4</a>
+    <a href="pendu.html">Pendu</a>
+    <a href="echecs_dames.html">Échecs & Dames</a>
+  </div>
+</nav>
+
+<div class="page-header">
+  <h1>MASTERMIND</h1>
+  <p>Déchiffre le code secret de 4 couleurs</p>
+</div>
+
+<div class="wrapper">
+
+  <!-- PANEL -->
+  <div class="panel">
+    <div class="solo-only">
+    <h3>// Config</h3>
+    <label>Mode</label>
+    <select id="modeSelect" onchange="onModeChange()">
+      <option value="bot">Vs Bot</option>
+      <option value="pvp">2 Joueurs</option>
+      <option value="online">🌐 En ligne</option>
+    </select>
+    <label>Difficulté / Couleurs</label>
+    <select id="diffSelect">
+      <option value="easy">Facile (5 couleurs)</option>
+      <option value="normal" selected>Moyen (6 couleurs)</option>
+      <option value="hard">Difficile (8 couleurs)</option>
+    </select>
+    <button class="btn" onclick="newGame()">Nouvelle partie</button>
+    <button class="btn secondary" onclick="resetScore()">Reset score</button>
+
+    <h3 style="margin-top:16px;">// Score</h3>
+    <div class="score-box">
+      Joueur : <span class="val" id="sWin">0</span><br>
+      Bot/J2 : <span class="val" id="sLose">0</span><br>
+      Nuls : <span class="val" id="sDraw">0</span>
+    </div>
+    </div><!-- /solo-only -->
+
+    <div style="margin-top:16px;">
+      <h3>// Légende</h3>
+      <div style="font-family:'Share Tech Mono',monospace;font-size:.7rem;color:var(--muted);line-height:2;">
+        <span style="display:inline-block;width:12px;height:12px;border-radius:50%;background:#fff;border:1px solid #fff;vertical-align:middle;"></span> Bonne couleur + position<br>
+        <span style="display:inline-block;width:12px;height:12px;border-radius:50%;background:transparent;border:1px solid #888;vertical-align:middle;"></span> Bonne couleur, mauvaise place<br>
+        <span style="display:inline-block;width:12px;height:12px;border-radius:50%;background:#111;border:1px solid #333;vertical-align:middle;"></span> Absent
+      </div>
+    </div>
+  </div>
+
+  <!-- BOARD -->
+  <div class="board-area" id="boardArea">
+    <div id="status-msg">Nouvelle partie lancée !</div>
+
+    <!-- setup secret (2p) -->
+    <div class="secret-setup" id="secretSetup">
+      <p id="setupMsg">Joueur 2 : regarde pas !<br>Joueur 1, choisis ton code secret :</p>
+      <div class="pegs" id="setupPegs"></div>
+      <button class="btn" onclick="confirmSecret()" id="confirmBtn">Confirmer le code</button>
+    </div>
+
+    <div id="mySecret"><span>Ton code :</span><div class="pegs" id="mySecretPegs"></div></div>
+    <div class="history" id="history"></div>
+    <div class="guess-row" id="guessRow" style="display:none;">
+      <div class="pegs" id="guessPegs"></div>
+      <button class="submit-btn" id="submitBtn" onclick="submitGuess()">OK ▶</button>
+    </div>
+    <div class="palette" id="palette"></div>
+  </div>
+</div>
+
+<!-- Overlay résultat -->
+<div class="reveal-overlay" id="revealOverlay">
+  <div class="reveal-box">
+    <h2 id="revealTitle">GAGNÉ !</h2>
+    <p style="color:var(--muted);font-size:.85rem;margin-bottom:12px;">Le code secret était :</p>
+    <div class="secret-pegs" id="revealPegs"></div>
+    <p id="revealSub" style="color:var(--muted);font-size:.8rem;margin-bottom:16px;"></p>
+    <button class="btn" id="overlayBtn" onclick="closeOverlay()">Rejouer</button>
+  </div>
+</div>
+
+<script src="firebase-config.js"></script>
+<script src="multiplayer.js"></script>
+<script>
+const COLORS_ALL=[
+  '#e74c3c','#3498db','#f1c40f','#2ecc71','#9b59b6','#e67e22','#1abc9c','#e91e63'
+];
+const COLOR_NAMES=['Rouge','Bleu','Jaune','Vert','Violet','Orange','Turquoise','Rose'];
+
+let secret=[], currentGuess=[], history=[], selectedColor=0;
+let gameOver=false, totalColors=6, maxTries=10;
+let score={w:0,l:0,d:0};
+let mode='bot', pvpPhase=0; // pvpPhase: 0=setup, 1=guessing
+let prevMode='bot';          // dernier mode hors-ligne (on y revient si on annule / quitte une partie en ligne)
+
+function loadScore(){let s=localStorage.getItem('mm_score');if(s)score=JSON.parse(s);}
+function saveScore(){localStorage.setItem('mm_score',JSON.stringify(score));}
+function updateScoreUI(){document.getElementById('sWin').textContent=score.w;document.getElementById('sLose').textContent=score.l;document.getElementById('sDraw').textContent=score.d;}
+function resetScore(){score={w:0,l:0,d:0};saveScore();updateScoreUI();}
+
+function onModeChange(){
+  mode=document.getElementById('modeSelect').value;
+  if(mode==='online'){if(!GasMP.active())GasMP.open('mastermind');return;}   // fenêtre "Jouer en ligne"
+  prevMode=mode;
+  newGame();
+}
+
+function getDiffColors(){
+  const d=document.getElementById('diffSelect').value;
+  if(d==='easy')return 5;
+  if(d==='hard')return 8;
+  return 6;
+}
+
+function newGame(){
+  if(GasMP.active()||document.getElementById('modeSelect').value==='online')return;   // en ligne, la partie est pilotée par le salon
+  mode=document.getElementById('modeSelect').value;
+  totalColors=getDiffColors();
+  history=[];gameOver=false;currentGuess=[null,null,null,null];selectedColor=0;
+
+  document.getElementById('history').innerHTML='';
+  buildPalette();
+
+  if(mode==='bot'){
+    secret=randomCode();
+    pvpPhase=1;
+    document.getElementById('secretSetup').style.display='none';
+    document.getElementById('guessRow').style.display='flex';
+    document.getElementById('palette').style.display='flex';
+    buildGuessRow();
+    setStatus('Devinez le code secret ! ('+maxTries+' essais)');
+  } else {
+    pvpPhase=0;
+    document.getElementById('secretSetup').style.display='flex';
+    document.getElementById('guessRow').style.display='none';
+    document.getElementById('palette').style.display='flex';
+    document.getElementById('setupMsg').textContent='Joueur 2 : regarde pas ! Joueur 1, choisis le code :';
+    buildSetupPegs();
+    setStatus('Joueur 1 : choisis le code secret');
+  }
+}
+
+function randomCode(){
+  const c=[];
+  while(c.length<4)c.push(Math.floor(Math.random()*totalColors));
+  return c;
+}
+
+function buildPalette(){
+  const pal=document.getElementById('palette');
+  pal.innerHTML='';
+  for(let i=0;i<totalColors;i++){
+    const d=document.createElement('div');
+    d.className='pal-color'+(i===selectedColor?' active':'');
+    d.style.background=COLORS_ALL[i];
+    d.onclick=()=>selectColor(i);
+    pal.appendChild(d);
+  }
+}
+
+function selectColor(i){
+  selectedColor=i;
+  document.querySelectorAll('.pal-color').forEach((el,idx)=>el.classList.toggle('active',idx===i));
+  // if a peg slot is highlighted, fill it
+}
+
+function buildGuessRow(){
+  const gp=document.getElementById('guessPegs');
+  gp.innerHTML='';
+  currentGuess=[null,null,null,null];
+  for(let i=0;i<4;i++){
+    const p=document.createElement('div');
+    p.className='peg empty';
+    p.dataset.idx=i;
+    p.onclick=()=>fillPeg(i);
+    gp.appendChild(p);
+  }
+  document.getElementById('submitBtn').disabled=true;
+}
+
+function fillPeg(idx){
+  if(gameOver)return;
+  if(GasMP.active()&&!GasMP.canPlay())return;                               // en ligne : seulement quand c'est ton tour
+  currentGuess[idx]=selectedColor;
+  const pegs=document.getElementById('guessPegs').querySelectorAll('.peg');
+  pegs[idx].style.background=COLORS_ALL[selectedColor];
+  pegs[idx].classList.remove('empty');
+  pegs[idx].classList.add('selected');
+  setTimeout(()=>pegs[idx].classList.remove('selected'),300);
+  document.getElementById('submitBtn').disabled=currentGuess.some(v=>v===null);
+}
+
+function buildSetupPegs(){
+  const sp=document.getElementById('setupPegs');
+  sp.innerHTML='';
+  currentGuess=[null,null,null,null];
+  for(let i=0;i<4;i++){
+    const p=document.createElement('div');
+    p.className='peg empty';
+    p.dataset.idx=i;
+    p.onclick=()=>fillSetupPeg(i);
+    sp.appendChild(p);
+  }
+  document.getElementById('confirmBtn').disabled=true;
+}
+
+function fillSetupPeg(idx){
+  currentGuess[idx]=selectedColor;
+  const pegs=document.getElementById('setupPegs').querySelectorAll('.peg');
+  pegs[idx].style.background=COLORS_ALL[selectedColor];
+  pegs[idx].classList.remove('empty');
+  document.getElementById('confirmBtn').disabled=currentGuess.some(v=>v===null);
+}
+
+function confirmSecret(){
+  if(GasMP.active()){onlineConfirmSecret();return;}                         // en ligne : on publie seulement l'empreinte du code
+  secret=[...currentGuess];
+  pvpPhase=1;
+  document.getElementById('secretSetup').style.display='none';
+  document.getElementById('guessRow').style.display='flex';
+  buildGuessRow();
+  setStatus('Joueur 2 : devinez le code ! ('+maxTries+' essais)');
+}
+
+function submitGuess(){
+  if(GasMP.active()){onlineSubmit();return;}                                // en ligne : l'essai part vers le maître
+  if(gameOver)return;
+  if(currentGuess.some(v=>v===null))return;
+
+  const guess=[...currentGuess];
+  const fb=feedback(guess,secret);
+
+  addHistoryRow(guess,fb,history.length+1);
+  history.push({guess,fb});
+
+  if(fb.black===4){
+    // WIN
+    score.w++;saveScore();updateScoreUI();
+    showOverlay('🎉 BRAVO !','Tu as trouvé en '+(history.length)+' coup'+(history.length>1?'s':'')+'  !');
+    gameOver=true;return;
+  }
+  if(history.length>=maxTries){
+    score.l++;saveScore();updateScoreUI();
+    showOverlay('😵 PERDU','Tu n\'as plus d\'essais.');
+    gameOver=true;return;
+  }
+
+  buildGuessRow();
+  setStatus('Essai '+(history.length+1)+'/'+maxTries+' — Continue !');
+}
+
+function feedback(guess,sec){
+  let black=0,white=0;
+  const gu=[...guess],se=[...sec];
+  // black
+  for(let i=0;i<4;i++){if(gu[i]===se[i]){black++;gu[i]=se[i]=-1;}}
+  // white
+  for(let i=0;i<4;i++){
+    if(gu[i]===-1)continue;
+    const j=se.indexOf(gu[i]);
+    if(j!==-1){white++;se[j]=-1;}
+  }
+  return{black,white};
+}
+
+function addHistoryRow(guess,fb,num){
+  const hist=document.getElementById('history');
+  const row=document.createElement('div');row.className='row';
+  const numEl=document.createElement('div');numEl.className='row-num';numEl.textContent=num;
+  const pegs=document.createElement('div');pegs.className='pegs';
+  guess.forEach(c=>{
+    const p=document.createElement('div');p.className='peg';
+    p.style.background=COLORS_ALL[c];pegs.appendChild(p);
+  });
+  const fbEl=document.createElement('div');fbEl.className='feedback';
+  for(let i=0;i<fb.black;i++){const d=document.createElement('div');d.className='fb-dot fb-black';fbEl.appendChild(d);}
+  for(let i=0;i<fb.white;i++){const d=document.createElement('div');d.className='fb-dot fb-white';fbEl.appendChild(d);}
+  const rem=4-fb.black-fb.white;
+  for(let i=0;i<rem;i++){const d=document.createElement('div');d.className='fb-dot';fbEl.appendChild(d);}
+
+  row.appendChild(numEl);row.appendChild(pegs);row.appendChild(fbEl);
+  hist.appendChild(row);
+  hist.scrollTop=hist.scrollHeight;
+}
+
+function showOverlay(title,sub){
+  document.getElementById('revealTitle').textContent=title;
+  document.getElementById('revealSub').textContent=sub;
+  const rp=document.getElementById('revealPegs');rp.innerHTML='';
+  secret.forEach(c=>{
+    const p=document.createElement('div');
+    p.className='peg';p.style.background=COLORS_ALL[c];
+    p.style.width='40px';p.style.height='40px';
+    rp.appendChild(p);
+  });
+  document.getElementById('overlayBtn').textContent=GasMP.active()?'Fermer':'Rejouer';
+  document.getElementById('revealOverlay').classList.add('show');
+}
+
+function closeOverlay(){
+  document.getElementById('revealOverlay').classList.remove('show');
+  if(!GasMP.active())newGame();                                             // en ligne : "Revanche" se trouve dans la barre du salon
+}
+
+function setStatus(msg){document.getElementById('status-msg').textContent=msg;}
+
+loadScore();updateScoreUI();newGame();
+
+/* ───────────── MODE EN LIGNE (voir multiplayer.js) ─────────────
+   Joueur 1 = le MAÎTRE : il choisit le code, le garde dans SON navigateur et ne publie que son empreinte SHA-256.
+   Joueur 2 = le DEVINEUR : il propose des codes ; le navigateur du maître répond tout seul (noirs / blancs).
+   À la fin, le maître révèle le code : l'autre navigateur vérifie l'empreinte et chaque réponse.
+   Pendant la partie, une réponse IMPOSSIBLE (aucun code ne peut y correspondre) est refusée : le maître est disqualifié. */
+const $=id=>document.getElementById(id);
+const newOm=()=>({id:'',seat:0,colors:6,tries:10,commit:null,badCommit:false,secret:null,salt:null,rows:[],answering:false,committing:false,over:false,result:null,shown:null,msg:''});
+let om=newOm();
+const secretKey=id=>'gasmp_secret_'+id;
+const strToCode=str=>[...str].map(Number);
+const pendingRow=()=>{const r=om.rows[om.rows.length-1];return r&&!r.fb?r:null;};
+
+function consistentCodeExists(rows){        // existe-t-il au moins un code qui donne exactement ces réponses ?
+  const n=om.colors,total=Math.pow(n,4);
+  for(let x=0;x<total;x++){
+    const c=[x%n,Math.floor(x/n)%n,Math.floor(x/(n*n))%n,Math.floor(x/(n*n*n))%n];
+    if(rows.every(r=>{const f=feedback(r.g,c);return f.black===r.fb.black&&f.white===r.fb.white;}))return true;
+  }
+  return false;
+}
+
+function onlineSubmit(){
+  if(om.seat!==2||currentGuess.some(v=>v===null)||!GasMP.canPlay())return;
+  GasMP.send({g:currentGuess.join('')});
+}
+async function onlineConfirmSecret(){
+  if(om.seat!==1||om.commit||om.secret||currentGuess.some(v=>v===null))return;
+  const code=currentGuess.join(''),salt=GasMP.randomHex(16);
+  try{localStorage.setItem(secretKey(om.id),JSON.stringify({w:code,s:salt}));}catch(e){GasMP.toast('Impossible de garder le code dans ce navigateur : réessaie hors navigation privée.','err');return;}
+  om.secret=strToCode(code);om.salt=salt;
+  syncMM();
+  ensureCommit();
+}
+/* Même secret + même sel = même empreinte : on peut réessayer sans risque (réseau coupé, page rechargée…). */
+function ensureCommit(){
+  if(om.seat!==1||!om.secret||om.commit||om.committing)return;
+  om.committing=true;
+  GasMP.commit(om.secret.join(''),4,om.salt)
+    .catch(e=>{if(!/permission_denied/i.test(String(e&&(e.code||e.message))))GasMP.toast('Code non publié : '+(e&&e.message||e)+' (nouvel essai automatique)','err');})
+    .finally(()=>{om.committing=false;});
+}
+function answerIfNeeded(){
+  const row=pendingRow();
+  if(om.seat!==1||om.answering||!row||!om.secret||!GasMP.canPlay())return;
+  om.answering=true;
+  const fb=feedback(row.g,om.secret);
+  Promise.resolve(GasMP.send({b:fb.black,w:fb.white})).finally(()=>{om.answering=false;});   // réponse automatique du maître
+}
+
+function syncMM(){
+  if(!GasMP.active())return;
+  const master=om.seat===1,ready=!!om.commit&&!om.badCommit;
+  const needSecret=master&&!om.commit&&!om.secret;
+  const guessing=!master&&ready&&!om.over;
+  $('secretSetup').style.display=needSecret?'flex':'none';
+  $('guessRow').style.display=guessing?'flex':'none';
+  $('palette').style.display=(needSecret||guessing)?'flex':'none';
+  const ms=$('mySecret');
+  ms.style.display=master&&om.secret?'flex':'none';
+  if(master&&om.secret){const sp=$('mySecretPegs');sp.innerHTML='';om.secret.forEach(c=>{const p=document.createElement('div');p.className='peg';p.style.background=COLORS_ALL[c];sp.appendChild(p);});}
+  $('submitBtn').disabled=!(guessing&&GasMP.canPlay()&&currentGuess.every(v=>v!==null));
+  const hist=$('history');hist.innerHTML='';
+  om.rows.forEach((r,i)=>{addHistoryRow(r.g,r.fb||{black:0,white:0},i+1);if(!r.fb)hist.lastChild.classList.add('pending');});
+  setStatus(om.msg);
+}
+
+async function onlineVerify(rv){
+  if(!om.commit)return false;
+  let ok=false;try{ok=await GasMP.verify(rv.w,rv.s,om.commit);}catch(e){}
+  if(!ok){GasMP.warn('Le code révélé ne correspond pas à l’empreinte publiée au début : le maître a triché, ne compte pas cette partie.');return false;}
+  if(!/^[0-9]{4}$/.test(rv.w)||strToCode(rv.w).some(c=>c>=om.colors)){GasMP.warn('Le code révélé est invalide : partie à ne pas compter.');return false;}
+  const code=strToCode(rv.w);
+  for(let i=0;i<om.rows.length;i++){
+    const r=om.rows[i],f=feedback(r.g,code);
+    if(r.fb&&(f.black!==r.fb.black||f.white!==r.fb.white)){GasMP.warn('Le maître a menti à l’essai '+(i+1)+' : ne compte pas cette partie.');return false;}
+  }
+  om.shown=code;
+  return true;
+}
+function showEndOverlay(code){
+  const guesserWon=om.result&&om.result.winner===2&&om.result.reason==='rules';
+  const lost=om.result&&om.result.winner===1&&om.result.reason==='rules';
+  if(!guesserWon&&!lost)return;
+  secret=code;
+  const n=om.rows.length;
+  if(om.seat===2)showOverlay(guesserWon?'🎉 BRAVO !':'😵 PERDU',guesserWon?'Tu as trouvé en '+n+' coup'+(n>1?'s':'')+' !':'Plus d’essais.');
+  else showOverlay(guesserWon?'🔓 CODE TROUVÉ':'🏆 CODE INVIOLÉ',guesserWon?GasMP.name(2)+' a trouvé en '+n+' coup'+(n>1?'s':'')+'.':GasMP.name(2)+' n’a pas trouvé ton code.');
+}
+
+GasMP.register('mastermind',{
+  visible:()=>true,
+  roomOptions:()=>({colors:getDiffColors(),tries:maxTries,len:4}),         // les deux navigateurs jouent avec les mêmes réglages
+  onEnter(){const m=$('modeSelect');if(m.value!=='online')prevMode=m.value;m.value='online';},
+  onCancel(){$('modeSelect').value=prevMode;},
+  onSessionEnd(){$('modeSelect').value=prevMode;$('revealOverlay').classList.remove('show');onModeChange();},
+  adapter:{
+    first:2,                                   // le devineur (place 2) joue en premier ; le maître répond (les tours alternent toujours)
+    seatLabels:{1:'Maître',2:'Devineur'},
+    reset(ctx){
+      om=newOm();om.id=ctx.id;om.seat=ctx.seat;
+      const o=ctx.opts||{};
+      om.colors=Number.isInteger(o.colors)&&o.colors>=2&&o.colors<=8?o.colors:6;
+      om.tries=Number.isInteger(o.tries)&&o.tries>=1&&o.tries<=12?o.tries:10;
+      totalColors=om.colors;maxTries=om.tries;gameOver=false;
+      history=[];currentGuess=[null,null,null,null];selectedColor=0;
+      $('revealOverlay').classList.remove('show');
+      buildPalette();buildGuessRow();
+      if(ctx.seat===1){
+        buildSetupPegs();
+        $('setupMsg').textContent='Tu es le maître : choisis ton code secret (seule son empreinte est publiée).';
+        try{const s=JSON.parse(localStorage.getItem(secretKey(ctx.id)));if(s&&/^[0-9]{4}$/.test(s.w)&&typeof s.s==='string'){om.secret=strToCode(s.w);om.salt=s.s;}}catch(e){}
+      }
+      om.msg=ctx.seat===1?'Choisis ton code secret':'Le maître choisit le code…';
+      syncMM();
+    },
+    onCommit(c){
+      om.commit=c;
+      om.badCommit=!(c&&c.len===4);
+      if(om.badCommit)GasMP.warn('Le maître a publié une empreinte invalide.');
+      else om.msg=om.seat===2?'Devine le code ! ('+om.tries+' essais, '+om.colors+' couleurs)':'Le devineur joue…';
+      syncMM();
+    },
+    canPlay(){
+      if(!om.commit||om.badCommit||om.over)return false;
+      return om.seat===2?!pendingRow():om.seat===1?(!!om.secret&&!!pendingRow()):false;
+    },
+    isLegal(d,seat){
+      if(!om.commit||om.badCommit)return false;
+      const keys=Object.keys(d).sort().join();
+      if(seat===2){
+        return keys==='g'&&!pendingRow()&&om.rows.length<om.tries&&typeof d.g==='string'&&/^[0-9]{4}$/.test(d.g)&&strToCode(d.g).every(c=>c<om.colors);
+      }
+      if(seat===1){
+        const row=pendingRow();
+        if(keys!=='b,w'||!row||!Number.isInteger(d.b)||!Number.isInteger(d.w)||d.b<0||d.w<0||d.b+d.w>4||(d.b===3&&d.w===1))return false;
+        const rows=om.rows.slice(0,-1).concat([{g:row.g,fb:{black:d.b,white:d.w}}]);
+        return consistentCodeExists(rows);                                   // une réponse qu'aucun code ne peut produire = triche
+      }
+      return false;
+    },
+    applyMove(d,seat){
+      if(seat===2){
+        om.rows.push({g:strToCode(d.g),fb:null});
+        om.msg='… le maître vérifie ton essai '+om.rows.length;
+        if(om.seat===2)buildGuessRow();
+        syncMM();
+        return{};
+      }
+      const row=pendingRow();
+      row.fb={black:d.b,white:d.w};
+      om.msg=d.b===4?'🎯 Code trouvé !':'Essai '+om.rows.length+'/'+om.tries+' : '+d.b+' bien placé'+(d.b>1?'s':'')+', '+d.w+' mal placé'+(d.w>1?'s':'');
+      syncMM();
+      if(d.b===4)return{result:{winner:2}};                                  // le devineur a trouvé
+      if(om.rows.length>=om.tries)return{result:{winner:1}};                 // plus d'essais : le maître gagne
+      return{};
+    },
+    onTurn(){syncMM();},
+    onReady(){syncMM();},
+    onIdle(){syncMM();ensureCommit();answerIfNeeded();},
+    status(T){
+      if(!T.present[3-T.seat])return'';                                      // laisse l'alerte "hors-ligne" s'afficher
+      if(!om.commit)return T.seat===1?'✏ Choisis ton code secret ci-dessus':'⏳ '+GasMP.name(1)+' choisit le code secret…';
+      if(om.badCommit)return'⚠ Empreinte invalide : quitte la partie';
+      if(T.seat===1&&!om.secret)return'⚠ Ton code est introuvable sur cet appareil : quitte la partie (la revanche est possible)';
+      const n=om.rows.length;
+      if(pendingRow())return T.seat===1?'Réponse envoyée…':'… '+GasMP.name(1)+' vérifie ton essai '+n;
+      return T.seat===2?'▶ À toi : essai '+(n+1)+'/'+om.tries:'… '+GasMP.name(2)+' réfléchit (essai '+(n+1)+'/'+om.tries+')';
+    },
+    onEnd(r){
+      gameOver=true;om.over=true;om.result={winner:r.winner,reason:r.reason};
+      om.msg=r.text;
+      if(om.seat===1&&om.secret&&om.commit){
+        Promise.resolve(GasMP.reveal(om.secret.join(''),om.salt)).catch(()=>{});   // le maître révèle son code : l'autre navigateur le vérifie
+        showEndOverlay(om.secret);
+      }
+      syncMM();
+    },
+    async onReveal(rv){
+      const ok=await onlineVerify(rv);                                       // le code n'est affiché que s'il correspond à l'empreinte et aux réponses
+      if(ok&&om.seat===2)showEndOverlay(om.shown);
+      syncMM();
+    }
+  }
+});
+</script>
+</body>
+</html>

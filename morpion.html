@@ -1,0 +1,372 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8" />
+<title>Morpion – GasGame</title>
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+
+<link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Rajdhani:wght@400;600;700&display=swap" rel="stylesheet"/>
+<link rel="stylesheet" href="multiplayer.css">
+<style>
+:root {
+  --green: #00ff88;
+  --dark: #020202;
+  --dark-alt: #0a0a0a;
+  --text: #eafff5;
+  --muted: #4a7a60;
+  --border: #0f2a1c;
+}
+
+body {
+  margin: 0;
+  font-family: 'Rajdhani', sans-serif;
+  background: #020202;
+  color: var(--text);
+  min-height: 100vh;
+}
+
+nav {
+  position: sticky; top: 0; z-index: 100;
+  background: rgba(2,2,2,.92); backdrop-filter: blur(10px);
+  border-bottom: 1px solid var(--border);
+  display: flex; align-items: center; padding: 0 24px; height: 56px; gap: 4px;
+}
+.nav-brand { font-family: 'Share Tech Mono', monospace; color: var(--green); font-size: 1.1rem; text-decoration: none; margin-right: auto; letter-spacing: 2px; }
+.nav-brand span { color: #fff; }
+nav a:not(.nav-brand) { color: var(--muted); text-decoration: none; font-size: .8rem; font-weight: 600; letter-spacing: 1px; padding: 5px 10px; border: 1px solid transparent; border-radius: 4px; transition: .2s; text-transform: uppercase; }
+nav a:not(.nav-brand):hover { color: var(--green); border-color: var(--border); }
+.burger { display: none; background: none; border: none; color: var(--green); font-size: 1.4rem; cursor: pointer; }
+@media(max-width:700px) {
+  .nav-links { display: none; flex-direction: column; position: absolute; top: 56px; left: 0; right: 0; background: rgba(2,2,2,.97); border-bottom: 1px solid var(--border); padding: 10px; gap: 4px; z-index: 99; }
+  .nav-links.open { display: flex; }
+  .burger { display: block; margin-left: auto; }
+}
+
+.game-wrapper {
+  display: flex; justify-content: center; align-items: center;
+  min-height: calc(100vh - 56px);
+}
+
+.container {
+  background: #07110d;
+  border: 1px solid var(--green);
+  border-radius: 16px;
+  padding: 20px;
+  width: 320px;
+  margin: 20px;
+}
+
+h2 { margin: 0 0 10px; }
+
+.board {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin: 15px 0;
+}
+
+.cell {
+  width: 90px;
+  height: 90px;
+  background: #000;
+  border: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 40px;
+  cursor: pointer;
+}
+
+.cell.disabled { cursor: default; opacity: 0.6; }
+.cell:hover:not(.disabled) { border-color: var(--green); }
+
+.cell.win { animation: glow 0.6s infinite alternate; }
+@keyframes glow {
+  from { box-shadow: 0 0 5px var(--green); }
+  to { box-shadow: 0 0 15px var(--green); }
+}
+
+.controls { margin-top: 10px; }
+button, select {
+  background: var(--green);
+  border: none;
+  padding: 8px;
+  margin: 4px 2px;
+  cursor: pointer;
+  font-family: 'Share Tech Mono', monospace;
+}
+
+.score { font-size: 14px; margin-top: 10px; }
+
+</style>
+</head>
+<body>
+
+<nav>
+  <a class="nav-brand" href="index.html">GAS<span>GAME</span></a>
+  <button class="burger" onclick="document.getElementById('nl').classList.toggle('open')">☰</button>
+  <div class="nav-links" id="nl">
+    <a href="morpion.html" style="color:var(--green)">Morpion</a>
+    <a href="mastermind.html">Mastermind</a>
+    <a href="puissance4.html">Puissance 4</a>
+    <a href="pendu.html">Pendu</a>
+    <a href="echecs_dames.html">Échecs & Dames</a>
+  </div>
+</nav>
+
+<div class="game-wrapper">
+<div class="container">
+<h2>Morpion</h2>
+
+<div id="status">Tour : X</div>
+
+<select id="mode" class="solo-only">
+<option value="bot">Vs Bot</option>
+<option value="pvp">2 joueurs</option>
+<option value="online">🌐 En ligne</option>
+</select>
+
+<select id="difficulty" class="solo-only">
+<option value="easy">Facile</option>
+<option value="normal" selected>Moyen</option>
+<option value="hard">Difficile</option>
+</select>
+
+<div class="board" id="board"></div>
+
+<div class="controls solo-only">
+<button onclick="init()">Nouvelle partie</button>
+<button onclick="resetScore()">Reset score</button>
+</div>
+
+<div class="score solo-only">
+X: <span id="sx">0</span> |
+O: <span id="so">0</span> |
+Nuls: <span id="sd">0</span>
+</div>
+
+</div>
+</div>
+
+<script src="firebase-config.js"></script>
+<script src="multiplayer.js"></script>
+<script>
+const HUMAN = "X";
+const BOT = "O";
+let board, gameOver, turn;
+let score = {X:0,O:0,D:0};
+
+function saveScore(){ localStorage.setItem("morpion_score",JSON.stringify(score)); }
+function loadScore(){
+  let s = localStorage.getItem("morpion_score");
+  if(s) score = JSON.parse(s);
+}
+
+function updateScore(){
+  sx.textContent=score.X;
+  so.textContent=score.O;
+  sd.textContent=score.D;
+}
+
+function init(){
+  board = Array(9).fill(null);
+  gameOver=false;
+  turn="X";
+  boardEl.innerHTML="";
+  status.textContent="Tour : X";
+
+  for(let i=0;i<9;i++){
+    const c=document.createElement("div");
+    c.className="cell";
+    c.onclick=()=>play(i);
+    boardEl.appendChild(c);
+  }
+}
+
+function play(i){
+  // Mode en ligne : on envoie le coup au salon (la case se remplit quand le coup est validé)
+  if(GasMP.active()){ if(GasMP.canPlay()) GasMP.send({i:i}); return; }
+  if(gameOver || board[i]) return;
+
+  move(i,turn);
+  if(checkEnd()) return;
+
+  if(mode.value==="bot"){
+    turn=BOT;
+    setTimeout(botMove,300);
+  } else {
+    turn = turn==="X"?"O":"X";
+    status.textContent="Tour : "+turn;
+  }
+}
+
+function move(i,p){
+  board[i]=p;
+  const c=document.getElementsByClassName("cell")[i];
+  c.textContent=p;
+  c.classList.add("disabled");
+}
+
+function botMove(){
+  if(GasMP.active()) return;   // le bot ne joue jamais dans une partie en ligne
+  let m;
+  if(difficulty.value==="easy") m=randomMove();
+  else if(difficulty.value==="normal") m=mediumMove();
+  else m=bestMove();
+
+  move(m,BOT);
+  if(checkEnd()) return;
+
+  turn="X";
+  status.textContent="Tour : X";
+}
+
+function randomMove(){
+  const f=board.map((v,i)=>v?null:i).filter(v=>v!==null);
+  return f[Math.floor(Math.random()*f.length)];
+}
+
+function mediumMove(){
+  if(Math.random()<0.6) return randomMove();
+
+  for(let i=0;i<9;i++){
+    if(!board[i]){
+      board[i]=BOT;
+      if(win(BOT)){ board[i]=null; return i; }
+      board[i]=null;
+    }
+  }
+
+  if(Math.random()<0.5) return randomMove();
+
+  for(let i=0;i<9;i++){
+    if(!board[i]){
+      board[i]=HUMAN;
+      if(win(HUMAN)){ board[i]=null; return i; }
+      board[i]=null;
+    }
+  }
+
+  return randomMove();
+}
+
+function bestMove(){
+  let best=-Infinity, move;
+  for(let i=0;i<9;i++){
+    if(!board[i]){
+      board[i]=BOT;
+      let s=minimax(board,false);
+      board[i]=null;
+      if(s>best){ best=s; move=i; }
+    }
+  }
+  return move;
+}
+
+function minimax(b,isMax){
+  if(win(BOT)) return 10;
+  if(win(HUMAN)) return -10;
+  if(b.every(c=>c)) return 0;
+
+  if(isMax){
+    let best=-Infinity;
+    for(let i=0;i<9;i++){
+      if(!b[i]){
+        b[i]=BOT;
+        best=Math.max(best,minimax(b,false));
+        b[i]=null;
+      }
+    }
+    return best;
+  } else {
+    let best=Infinity;
+    for(let i=0;i<9;i++){
+      if(!b[i]){
+        b[i]=HUMAN;
+        best=Math.min(best,minimax(b,true));
+        b[i]=null;
+      }
+    }
+    return best;
+  }
+}
+
+function win(p){
+  const w=[[0,1,2],[3,4,5],[6,7,8],[0,3,6],[1,4,7],[2,5,8],[0,4,8],[2,4,6]];
+  return w.some(l=>l.every(i=>board[i]===p));
+}
+
+function checkEnd(){
+  if(win("X")){ end("X gagne"); score.X++; }
+  else if(win("O")){ end("O gagne"); score.O++; }
+  else if(board.every(c=>c)){ end("Nul"); score.D++; }
+  else return false;
+
+  updateScore();
+  saveScore();
+  return true;
+}
+
+function end(msg){
+  gameOver=true;
+  status.textContent=msg;
+  document.querySelectorAll(".cell").forEach(c=>c.classList.add("disabled"));
+}
+
+function resetScore(){
+  score={X:0,O:0,D:0};
+  updateScore();
+  saveScore();
+}
+
+const boardEl=document.getElementById("board");
+const status=document.getElementById("status");
+const mode=document.getElementById("mode");
+const difficulty=document.getElementById("difficulty");
+const sx=document.getElementById("sx");
+const so=document.getElementById("so");
+const sd=document.getElementById("sd");
+
+loadScore();
+updateScore();
+init();
+
+/* ───────────── MODE EN LIGNE (voir multiplayer.js) ─────────────
+   La page décrit seulement les règles du jeu ; multiplayer.js s'occupe de Firebase.
+   Joueur 1 = X (il commence), joueur 2 = O. */
+let prevMode = "bot";
+const SYM = {1:"X", 2:"O"};
+
+mode.addEventListener("change", ()=>{
+  if(mode.value === "online") GasMP.open("morpion");
+  else prevMode = mode.value;
+});
+
+GasMP.register("morpion", {
+  visible: ()=>true,
+  onEnter(){ if(mode.value !== "online") prevMode = mode.value; mode.value = "online"; },
+  onCancel(){ mode.value = prevMode; },                  // fenêtre fermée sans rejoindre
+  onSessionEnd(){ mode.value = prevMode; init(); },      // on quitte le salon : retour au solo
+  adapter: {
+    first: 1,
+    seatLabels: {1:"X", 2:"O"},
+    reset(){ init(); },                                   // plateau vide
+    isLegal(d){ return Number.isInteger(d.i) && d.i>=0 && d.i<9 && !board[d.i]; },
+    applyMove(d, seat){
+      move(d.i, SYM[seat]);
+      if(win(SYM[seat])) return {result:{winner:seat}};
+      if(board.every(c=>c)) return {result:{winner:0}};
+      return {};
+    },
+    onTurn(seat){ if(!gameOver) status.textContent = "Tour : " + SYM[seat] + (seat===GasMP.seat() ? " (toi)" : ""); },
+    onEnd(r){
+      gameOver = true;
+      status.textContent = r.text;
+      document.querySelectorAll(".cell").forEach(c=>c.classList.add("disabled"));
+    }
+  }
+});
+</script>
+
+</body>
+</html>

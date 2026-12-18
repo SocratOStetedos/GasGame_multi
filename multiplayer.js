@@ -1,0 +1,869 @@
+/* =====================================================================
+   GasGame — multiplayer.js
+   Moteur multijoueur en ligne (JavaScript natif, aucun build).
+   Firebase Realtime Database + Authentification anonyme.
+
+   Le SDK Firebase est chargé à la demande depuis le CDN officiel (gstatic),
+   uniquement quand on ouvre le mode "En ligne" : les parties solo restent
+   100 % hors-ligne et inchangées.
+
+   Principe : une partie = un "salon" (room) dans la base.
+     rooms/<code>/players/{p1,p2}   les 2 places (uid anonyme + pseudo)
+     rooms/<code>/moves/<n>         journal des coups (jamais modifié)
+     rooms/<code>/turn, moveCount   à qui de jouer, nombre de coups
+     rooms/<code>/result            fin de partie (écrit une seule fois)
+   Les deux navigateurs rejouent le même journal avec les mêmes règles de jeu :
+   chacun CONTRÔLE les coups de l'autre (voir "limites" dans MULTIJOUEUR.md).
+
+   Chaque page de jeu fournit un "adaptateur" (voir GasMP.register).
+   ===================================================================== */
+(function () {
+'use strict';
+
+/* ───────────── Constantes ───────────── */
+const SDK_BASE = 'https://www.gstatic.com/firebasejs/10.14.1/';
+const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';        // 32 symboles, sans 0/O/1/I
+const CODE_RE = /^[A-HJ-NP-Z2-9]{12}$/;                       // 12 x 5 bits = 60 bits d'aléa
+const ROOM_TTL = 24 * 60 * 60 * 1000;                         // un salon expire après 24 h
+const NAME_MAX = 20;
+const CLAIM_AFTER = 30000;                                    // adversaire hors-ligne depuis 30 s => on peut réclamer
+const PAGES = { connect4: 'puissance4.html', chess: 'echecs_dames.html', checkers: 'echecs_dames.html', morpion: 'morpion.html', pendu: 'pendu.html', mastermind: 'mastermind.html' };
+const LABELS = { connect4: 'Puissance 4', chess: 'Échecs', checkers: 'Dames', morpion: 'Morpion', pendu: 'Pendu', mastermind: 'Mastermind' };
+
+/* ───────────── État global ───────────── */
+let sdk = null, db = null, user = null, ready = null;
+let serverOffset = 0, connected = true;
+const games = {};          // game -> configuration enregistrée par la page
+let S = null;              // session en cours (une seule à la fois)
+let modal = null, modalGame = null, bar = null, toastBox = null, barRefs = null, booted = false;
+
+/* ───────────── Petits outils ───────────── */
+class GErr extends Error { constructor(code, msg) { super(msg); this.code = code; } }
+
+function h(tag, props, ...kids) {
+  const el = document.createElement(tag);
+  if (props) for (const k in props) {
+    const v = props[k];
+    if (v == null) continue;
+    if (k === 'class') el.className = v;
+    else if (k.slice(0, 2) === 'on') el.addEventListener(k.slice(2), v);
+    else el.setAttribute(k, v);
+  }
+  for (const c of kids) if (c != null) el.append(c);          // append(string) = texte, jamais du HTML
+  return el;
+}
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const isDenied = e => /permission_denied/i.test(String(e && (e.code || e.message)));
+const serverNow = () => Date.now() + serverOffset;
+
+function toast(msg, kind) {
+  if (!toastBox) { toastBox = h('div', { class: 'gasmp-toasts', role: 'status', 'aria-live': 'polite' }); document.body.append(toastBox); }
+  const t = h('div', { class: 'gasmp-toast ' + (kind || '') }, msg);
+  toastBox.append(t);
+  setTimeout(() => t.remove(), 4800);
+}
+async function copy(text, okMsg) {
+  try { await navigator.clipboard.writeText(text); toast(okMsg); }
+  catch (e) { window.prompt('Copie ceci :', text); }
+}
+
+function explain(e) {
+  if (e instanceof GErr) return e.message;
+  const txt = String((e && (e.code || '')) + ' ' + (e && e.message || e));
+  if (/operation-not-allowed|admin-restricted/i.test(txt)) return 'La connexion anonyme est désactivée : active-la dans Firebase → Authentication → Sign-in method.';
+  if (/invalid-api-key|api-key-not-valid/i.test(txt)) return 'Clé API Firebase invalide : vérifie firebase-config.js.';
+  if (/network/i.test(txt)) return 'Réseau indisponible. Vérifie ta connexion puis réessaie.';
+  if (/unauthorized-domain/i.test(txt)) return 'Domaine non autorisé : ajoute ton domaine GitHub Pages dans Firebase → Authentication → Settings → Authorized domains.';
+  if (isDenied(e)) return 'Action refusée par le serveur (salon plein, expiré, partie finie ou ce n’est pas ton tour).';
+  return 'Erreur : ' + txt.trim().slice(0, 140);
+}
+
+/* ───────────── Pseudo ───────────── */
+function cleanName(s) {
+  return String(s || '').replace(/[\u0000-\u001f\u007f<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, NAME_MAX);
+}
+function getName() {
+  let n = '';
+  try { n = cleanName(localStorage.getItem('gasgame_pseudo')); } catch (e) {}
+  if (!n) { n = 'Joueur' + (1000 + Math.floor(Math.random() * 9000)); saveName(n); }
+  return n;
+}
+function saveName(n) { try { localStorage.setItem('gasgame_pseudo', n); } catch (e) {} }
+async function setName(raw) {
+  const n = cleanName(raw);
+  if (!n) return getName();
+  saveName(n);
+  if (S && !S.left && sdk) {
+    try { await sdk.set(ref(S, 'players/p' + S.seat + '/name'), n); }
+    catch (e) { toast('Pseudo non synchronisé : ' + explain(e), 'err'); }
+  }
+  return n;
+}
+
+/* ───────────── Codes de salon ───────────── */
+function newRoomId() {
+  const b = new Uint8Array(12);
+  crypto.getRandomValues(b);
+  return Array.from(b, x => ALPHABET[x & 31]).join('');      // 256 % 32 == 0 : tirage uniforme
+}
+const formatCode = id => id.replace(/(.{4})(?=.)/g, '$1-');
+function parseCode(raw) {
+  let s = String(raw || '').trim();
+  const m = s.match(/[?&]room=([^&#\s]+)/i);                  // accepte un lien complet collé
+  if (m) s = m[1];
+  s = s.toUpperCase().replace(/[^A-Z0-9]/g, '');
+  return CODE_RE.test(s) ? s : null;
+}
+const inviteLink = id => location.origin + location.pathname + '?room=' + id;
+function roomFromUrl() { try { return parseCode(new URLSearchParams(location.search).get('room')); } catch (e) { return null; } }
+
+/* ───────────── Score "en ligne" (local à cet appareil) ───────────── */
+function readScore(game) {
+  try { const s = JSON.parse(localStorage.getItem('gasmp_score_' + game)); if (s && typeof s.w === 'number') return s; } catch (e) {}
+  return { w: 0, l: 0, d: 0 };
+}
+function bumpScore(game, k) {
+  const s = readScore(game); s[k]++;
+  try { localStorage.setItem('gasmp_score_' + game, JSON.stringify(s)); } catch (e) {}
+}
+function resetScore(game) {
+  game = game || (S && S.game); if (!game) return;
+  try { localStorage.removeItem('gasmp_score_' + game); } catch (e) {}
+  render();
+}
+function markScored(id) {                                     // true la première fois seulement (évite de compter 2 fois après un rechargement)
+  let list = [];
+  try { list = JSON.parse(localStorage.getItem('gasmp_scored')) || []; } catch (e) {}
+  if (list.includes(id)) return false;
+  list.push(id);
+  try { localStorage.setItem('gasmp_scored', JSON.stringify(list.slice(-60))); } catch (e) {}
+  return true;
+}
+
+/* ───────────── Secret caché (pendu / mastermind) : engagement par hash ───────────── */
+async function sha256(str) {
+  if (!(window.crypto && crypto.subtle)) throw new GErr('crypto', 'Contexte non sécurisé : ouvre le site en HTTPS (GitHub Pages) pour jouer en ligne à ce jeu.');
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(str));
+  return Array.from(new Uint8Array(buf), b => b.toString(16).padStart(2, '0')).join('');
+}
+function randomHex(n) { const a = new Uint8Array(n); crypto.getRandomValues(a); return Array.from(a, b => b.toString(16).padStart(2, '0')).join(''); }
+
+/* ───────────── Firebase : chargement, connexion anonyme ───────────── */
+function isConfigured() {
+  const c = window.GASGAME_FIREBASE_CONFIG;
+  return !!(c && c.apiKey && c.databaseURL && !/REMPLACE|YOUR_|xxx/i.test(c.apiKey + c.databaseURL));
+}
+async function loadSdk() {
+  if (sdk) return sdk;
+  if (window.__gasmpSdk) { sdk = window.__gasmpSdk; return sdk; }        // point d'entrée pour les tests
+  const [a, d, u] = await Promise.all([
+    import(SDK_BASE + 'firebase-app.js'),
+    import(SDK_BASE + 'firebase-database.js'),
+    import(SDK_BASE + 'firebase-auth.js')
+  ]);
+  sdk = Object.assign({}, a, d, u);
+  return sdk;
+}
+function ensureReady() {
+  if (ready) return ready;
+  ready = (async () => {
+    if (!isConfigured()) throw new GErr('config', 'Le multijoueur n’est pas encore configuré : renseigne firebase-config.js (voir MULTIJOUEUR.md).');
+    const s = await loadSdk();
+    const app = s.initializeApp(window.GASGAME_FIREBASE_CONFIG);
+    db = s.getDatabase(app);
+    const auth = s.getAuth(app);
+    await new Promise((resolve, reject) => {
+      const off = s.onAuthStateChanged(auth, u => { if (u) { off(); user = u; resolve(); } }, reject);
+      s.signInAnonymously(auth).catch(reject);
+    });
+    s.onValue(s.ref(db, '.info/serverTimeOffset'), snap => { serverOffset = snap.val() || 0; });
+    s.onValue(s.ref(db, '.info/connected'), snap => { connected = snap.val() === true; render(); });
+  })();
+  ready.catch(() => { ready = null; });                                    // on pourra réessayer
+  return ready;
+}
+const ref = (T, path) => sdk.ref(db, 'rooms/' + T.id + (path ? '/' + path : ''));
+
+/* ───────────── Création / jonction d'un salon ───────────── */
+async function createRoom(game, seat, first, opts) {
+  await ensureReady();
+  for (let i = 0; i < 4; i++) {
+    const id = newRoomId(), me = 'p' + seat;
+    const room = {
+      game: game, createdAt: sdk.serverTimestamp(), turn: 'p' + first, moveCount: 0,
+      players: { [me]: { uid: user.uid, name: getName() } },
+      presence: { [me]: true }
+    };
+    if (opts && Object.keys(opts).length) room.opts = opts;
+    try { await sdk.set(sdk.ref(db, 'rooms/' + id), room); return id; }   // une seule écriture : le salon naît d'un coup
+    catch (e) { if (!isDenied(e) || i === 3) throw e; }                   // collision d'identifiant (quasi impossible) : on retente
+  }
+}
+
+async function joinRoom(id, isKnown) {
+  await ensureReady();
+  let snap;
+  try { snap = await sdk.get(sdk.ref(db, 'rooms/' + id)); }
+  catch (e) { if (isDenied(e)) throw new GErr('full', 'Ce salon est complet ou inaccessible.'); throw e; }
+  if (!snap.exists()) throw new GErr('notfound', 'Salon introuvable : code incorrect ou salon supprimé.');
+  const room = snap.val();
+  if (isKnown && !isKnown(room.game)) {
+    const ge = new GErr('wrongGame', 'Ce code est pour « ' + (LABELS[room.game] || room.game) + ' » : ouvre la page ' + (PAGES[room.game] || '') + ' avec ce même code.');
+    ge.game = room.game;
+    throw ge;                                                              // la fenêtre de salon redirige alors vers la bonne page
+  }
+  const players = room.players || {};
+  const mine = ['p1', 'p2'].find(k => players[k] && players[k].uid === user.uid);
+  if (typeof room.createdAt === 'number' && serverNow() > room.createdAt + ROOM_TTL && !room.result) {
+    throw new GErr('expired', 'Ce salon a expiré (24 h sans fin de partie).');
+  }
+  if (mine) return { room, seat: Number(mine[1]), resumed: true };         // reprise après rechargement / changement d'onglet
+  if (room.result) throw new GErr('finished', 'Cette partie est déjà terminée.');
+  const free = !players.p1 ? 1 : !players.p2 ? 2 : 0;
+  if (!free) throw new GErr('full', 'Ce salon est déjà complet (2 joueurs).');
+  let r;
+  try {
+    // Transaction : si deux personnes cliquent en même temps, une seule obtient la place.
+    r = await sdk.runTransaction(sdk.ref(db, 'rooms/' + id + '/players/p' + free),
+      cur => cur === null ? { uid: user.uid, name: getName() } : undefined);
+  } catch (e) { if (isDenied(e)) throw new GErr('full', 'Impossible de rejoindre : salon complet, expiré ou terminé.'); throw e; }
+  if (!r.committed) throw new GErr('full', 'Quelqu’un vient de prendre la place : le salon est complet.');
+  return { room, seat: free };
+}
+
+/* ───────────── Session de jeu ───────────── */
+const nm = (T, k) => T.names[k] || ('Joueur ' + k);
+const seatKey = k => 'p' + k;
+const ctxOf = T => ({ seat: T.seat, id: T.id, game: T.game, opts: T.opts, name: k => nm(T, k) });
+
+async function enter(game, id, seat) {
+  const cfg = games[game], ad = cfg.adapter;
+  const T = {
+    id, seat, game, ad, cfg, opts: {},
+    over: false, result: null, left: false,
+    applied: 0, turn: ad.first || 1,
+    names: { 1: '', 2: '' }, seated: { 1: false, 2: false }, present: { 1: false, 2: false }, lastSeen: { 1: 0, 2: 0 }, warn: '',
+    synced: false, pending: new Map(), optimistic: new Set(),
+    offs: [], timers: [], nextRoom: null, offlineSince: 0,
+    commit: null, revealed: null, remoteResult: null, roomTurn: null, turnStrikes: 0, inflight: 0, ready: false, seenCommit: '', seenReveal: ''
+  };
+  S = T;
+  if (cfg.onEnter) cfg.onEnter();
+  document.body.classList.add('gasmp-on');
+  buildBar(T);
+  try {
+    const snap = await sdk.get(ref(T));
+    if (!snap.exists()) throw new GErr('notfound', 'Salon introuvable.');
+    const room = snap.val();
+    T.opts = room.opts || {};
+    T.commit = room.commit || null; T.revealed = room.reveal || null;
+    T.remoteResult = room.result || null; T.roomTurn = room.turn || null;
+    T.nextRoom = room.nextRoom || null;
+    applyPlayers(T, room.players);
+    applyPresence(T, room.presence);
+    bindPresence(T);
+    resetAdapter(T);
+    loadMoves(T, room.moves);
+    drain(T);
+    T.synced = true;
+    if (T.remoteResult && !T.over) handleRemoteResult(T, T.remoteResult);
+    if (T.over && !T.remoteResult && T.result && /^(rules|illegal)$/.test(T.result.reason)) claimResult(T, T.result);
+    if (T.over && T.revealed) forwardReveal(T);
+    attach(T);
+    try { localStorage.setItem('gasmp_last', JSON.stringify({ game, id })); } catch (e) {}
+    if (!T.over) { ad.onTurn && ad.onTurn(T.turn); ad.onIdle && ad.onIdle(); }
+    if (T.seated[1] && T.seated[2] && !T.ready) { T.ready = true; ad.onReady && ad.onReady(); }
+    render();
+  } catch (e) {
+    console.warn(e);
+    toast(explain(e), 'err');
+    await leave({ quiet: true });
+  }
+}
+
+function resetAdapter(T) {
+  T.applied = 0; T.turn = T.ad.first || 1; T.over = false; T.result = null;
+  T.pending.clear(); T.optimistic.clear();
+  T.ad.reset(ctxOf(T));
+  if (T.commit) { T.seenCommit = JSON.stringify(T.commit); T.ad.onCommit && T.ad.onCommit(T.commit); }
+}
+function loadMoves(T, moves) {
+  const arr = moves ? Object.values(moves).filter(m => m && typeof m.n === 'number') : [];
+  arr.forEach(m => T.pending.set(m.n, m));
+}
+
+function applyPlayers(T, players) {
+  players = players || {};
+  for (const k of [1, 2]) {
+    const p = players[seatKey(k)];
+    T.seated[k] = !!p;
+    T.names[k] = p ? (cleanName(p.name) || 'Joueur ' + k) : '';
+  }
+}
+// présence : true = en ligne ; un nombre = date (écrite par le SERVEUR) de la dernière déconnexion
+function applyPresence(T, v) {
+  v = v || {};
+  for (const k of [1, 2]) {
+    const x = v['p' + k];
+    T.present[k] = x === true;
+    T.lastSeen[k] = typeof x === 'number' ? x : 0;
+  }
+  const opp = 3 - T.seat;
+  T.offlineSince = (T.seated[opp] && !T.present[opp]) ? (T.lastSeen[opp] || T.offlineSince || serverNow()) : 0;
+}
+
+function bindPresence(T) {
+  const pRef = ref(T, 'presence/p' + T.seat);
+  T.presRef = pRef;
+  const off = sdk.onValue(sdk.ref(db, '.info/connected'), snap => {
+    if (snap.val() !== true || S !== T || T.left) return;
+    // à chaque (re)connexion : on s'annonce présent ; si on coupe, le SERVEUR écrit lui-même l'heure de départ
+    sdk.onDisconnect(pRef).set(sdk.serverTimestamp()).then(() => sdk.set(pRef, true)).catch(() => {});
+  });
+  T.offs.push(off);
+}
+
+function attach(T) {
+  const on = (path, cb) => {
+    const off = sdk.onValue(ref(T, path), snap => { if (S === T && !T.left) cb(snap.val()); }, err => onListenError(T, err));
+    T.offs.push(off);
+  };
+  on('players', v => {
+    applyPlayers(T, v);
+    T.ad.onNames && T.ad.onNames();
+    if (T.seated[1] && T.seated[2] && !T.ready) { T.ready = true; T.ad.onReady && T.ad.onReady(); if (T.synced && !T.over) { T.ad.onTurn && T.ad.onTurn(T.turn); T.ad.onIdle && T.ad.onIdle(); } }
+    render();
+  });
+  on('presence', v => { applyPresence(T, v); render(); });
+  on('result', v => { if (v) { T.remoteResult = v; handleRemoteResult(T, v); } });
+  on('turn', v => { T.roomTurn = v; scheduleTurnCheck(T); });
+  on('nextRoom', v => {
+    if (v && v !== T.id && v !== T.nextRoom) { T.nextRoom = v; if (T.over) toast('🔁 Revanche proposée ! Clique sur « Rejoindre la revanche ».'); }
+    else if (v) T.nextRoom = v;
+    render();
+  });
+  on('commit', v => {
+    if (!v) return;
+    const j = JSON.stringify(v);
+    if (j === T.seenCommit) return;
+    T.seenCommit = j; T.commit = v;
+    T.ad.onCommit && T.ad.onCommit(v);
+    render();
+  });
+  on('reveal', v => { if (!v) return; T.revealed = v; if (T.over) forwardReveal(T); });
+  // Nouveaux coups : les anciens sont ignorés (déjà joués grâce au get() initial)
+  const off = sdk.onChildAdded(ref(T, 'moves'), snap => {
+    if (S !== T || T.left) return;
+    const m = snap.val();
+    if (!m || typeof m.n !== 'number') return;
+    if (m.n < T.applied) { T.optimistic.delete(m.n); return; }          // écho d'un coup déjà joué localement
+    T.pending.set(m.n, m);
+    if (T.synced) drain(T);
+  }, err => onListenError(T, err));
+  T.offs.push(off);
+  T.timers.push(setInterval(() => { if (T.offlineSince) render(); }, 2000));
+}
+
+function onListenError(T, err) {
+  if (S !== T) return;
+  console.warn(err);
+  toast(isDenied(err) ? 'Accès au salon refusé.' : explain(err), 'err');
+  if (isDenied(err)) leave({ quiet: true });
+}
+
+function forwardReveal(T) {
+  const j = JSON.stringify(T.revealed);
+  if (j === T.seenReveal) return;
+  T.seenReveal = j;
+  try { T.ad.onReveal && T.ad.onReveal(T.revealed); } catch (e) { console.error(e); }
+}
+
+/* ───────────── Rejeu des coups ───────────── */
+function drain(T) {
+  while (!T.left && T.pending.has(T.applied)) {
+    const m = T.pending.get(T.applied);
+    T.pending.delete(T.applied);
+    if (T.over) { T.applied++; continue; }                                // coups après la fin : ignorés
+    const by = m.by === 'p1' ? 1 : m.by === 'p2' ? 2 : 0;
+    let legal = false;
+    try { legal = by === T.turn && T.ad.isLegal(m.d || {}, by); } catch (e) { legal = false; }
+    if (!legal) { T.applied++; cheat(T, 'Coup refusé par les règles', by); return; }
+    let out;
+    try { out = T.ad.applyMove(m.d || {}, by); } catch (e) { console.error(e); T.applied++; cheat(T, 'Coup invalide', by); return; }
+    T.applied++;
+    T.turn = 3 - by;                                                      // le tour passe TOUJOURS à l'autre joueur (les règles Firebase l'imposent)
+    if (out.result) finish(T, { winner: out.result.winner, reason: 'rules' }, true);
+    try { T.ad.afterApply && T.ad.afterApply(m.d, by, out); } catch (e) { console.error(e); }
+  }
+  if (T.synced) {
+    if (!T.over) T.ad.onTurn && T.ad.onTurn(T.turn);
+    try { T.ad.onIdle && T.ad.onIdle(); } catch (e) { console.error(e); }
+    scheduleTurnCheck(T);
+    render();
+  }
+}
+
+/* Le "turn" stocké sur le serveur doit toujours être celui que nos règles calculent.
+   Sinon l'adversaire a écrit autre chose que ce qu'impose le jeu (triche ou bug). */
+function scheduleTurnCheck(T) {
+  clearTimeout(T.turnTimer);
+  T.turnTimer = setTimeout(() => {
+    if (S !== T || !T.synced || T.over || T.pending.size || T.inflight || !T.roomTurn) return;
+    if (T.roomTurn === seatKey(T.turn)) { T.turnStrikes = 0; return; }
+    T.turnStrikes++;
+    if (T.turnStrikes === 1) { toast('Désynchronisation détectée : resynchronisation…', 'err'); resync(T); }
+    else cheat(T, 'Tour incohérent');
+  }, 2500);
+}
+
+function cheat(T, why, by) {
+  if (T.over) return;
+  if (by === T.seat) {                                                      // c'est NOTRE propre coup qui est invalide (bug ou client modifié) :
+    toast('⚠ ' + why + ' : ton coup n’est pas valide, partie perdue.', 'err');   // on ne se déclare jamais vainqueur, on perd
+    finish(T, { winner: 3 - T.seat, reason: 'forfeit' }, true);
+    return;
+  }
+  toast('⚠ ' + why + ' : l’adversaire est disqualifié.', 'err');
+  finish(T, { winner: T.seat, reason: 'illegal' }, true);
+}
+
+async function resync(T) {
+  if (S !== T || T.resyncing) return;
+  T.resyncing = true;
+  try {
+    T.synced = false;
+    const snap = await sdk.get(ref(T));
+    const room = snap.val() || {};
+    T.commit = room.commit || T.commit; T.revealed = room.reveal || T.revealed; T.roomTurn = room.turn || null;
+    resetAdapter(T);
+    loadMoves(T, room.moves);
+    drain(T);
+    T.synced = true;
+    if (room.result) { T.remoteResult = room.result; if (!T.over) handleRemoteResult(T, room.result); }
+    if (T.over && !T.remoteResult && T.result && /^(rules|illegal)$/.test(T.result.reason)) claimResult(T, T.result);
+    if (T.over && T.revealed) { T.seenReveal = ''; forwardReveal(T); }
+    drain(T);
+  } catch (e) { toast(explain(e), 'err'); }
+  finally { T.resyncing = false; render(); }
+}
+
+/* ───────────── Envoi d'un coup ───────────── */
+function canPlayT(T) {
+  return !!(T && !T.left && T.synced && !T.over && T.seated[1] && T.seated[2] && T.turn === T.seat && (!T.ad.canPlay || T.ad.canPlay()));
+}
+
+async function send(d) {
+  const T = S;
+  if (!canPlayT(T)) return false;
+  let ok = false;
+  try { ok = T.ad.isLegal(d, T.seat); } catch (e) {}
+  if (!ok) return false;
+  const idx = T.applied;
+  let out;
+  try { out = T.ad.applyMove(d, T.seat); }                                  // on joue tout de suite chez nous (fluide)
+  catch (e) { console.error(e); return false; }
+  const nextSeat = 3 - T.seat;
+  T.applied = idx + 1; T.optimistic.add(idx); T.turn = nextSeat;
+  if (out.result) finish(T, { winner: out.result.winner, reason: 'rules' }, false);   // le résultat est écrit APRÈS le coup
+  const b = 'rooms/' + T.id + '/', upd = {};
+  upd[b + 'moves/' + idx] = { n: idx, by: seatKey(T.seat), d: d };
+  upd[b + 'moveCount'] = idx + 1;
+  upd[b + 'turn'] = seatKey(nextSeat);
+  T.inflight++;
+  try { await sdk.update(sdk.ref(db), upd); }                               // atomique : coup + compteur + tour
+  catch (e) {
+    console.warn(e);
+    toast(explain(e), 'err');
+    T.inflight--;
+    resync(T);                                                              // on repart du journal du serveur
+    return false;
+  }
+  T.inflight--;
+  if (out.result) claimResult(T, { winner: out.result.winner, reason: 'rules' });
+  try { T.ad.onIdle && T.ad.onIdle(); } catch (e) {}
+  scheduleTurnCheck(T);
+  render();
+  return true;
+}
+
+/* ───────────── Fin de partie ───────────── */
+const winnerKey = w => w === 0 || w === 'draw' ? 'draw' : seatKey(w);
+const winnerSeat = k => k === 'p1' ? 1 : k === 'p2' ? 2 : 0;
+
+function finish(T, r, claim) {
+  if (T.over) return;
+  T.over = true; T.result = r;
+  const fresh = r.disputed ? false : markScored(T.id);                      // une partie contestée n'est jamais comptée
+  if (fresh) bumpScore(T.game, r.winner === 0 ? 'd' : r.winner === T.seat ? 'w' : 'l');
+  try { T.ad.onEnd(Object.assign({}, r, { seat: T.seat, fresh, replay: !T.synced, text: endText(Object.assign({ seat: T.seat }, r)), names: { 1: nm(T, 1), 2: nm(T, 2) } })); }
+  catch (e) { console.error(e); }
+  if (claim && T.synced !== false) claimResult(T, r);
+  if (T.revealed) forwardReveal(T);
+  render();
+}
+
+// Transaction : le résultat n'est écrit qu'une seule fois, même si les deux navigateurs le détectent en même temps.
+async function claimResult(T, r) {
+  if (T.remoteResult) return;
+  const val = { winner: winnerKey(r.winner), reason: r.reason, by: seatKey(T.seat) };
+  try { await sdk.runTransaction(ref(T, 'result'), cur => cur === null ? val : undefined); }
+  catch (e) { if (!isDenied(e)) console.warn(e); else if (r.reason === 'timeout') toast('L’adversaire s’est reconnecté : réclamation refusée.', 'err'); }
+}
+
+/* Le serveur garantit lui-même "abandon" (écrit par celui qui part) et "absence" (date de déconnexion écrite
+   par le serveur) : on les accepte. En revanche "fin normale" et "coup illégal" sont des affirmations d'un client :
+   on ne les croit que si NOTRE propre rejeu du journal des coups arrive à la même conclusion. */
+function handleRemoteResult(T, v, attempt) {
+  const w = winnerSeat(v.winner);
+  if (v.reason === 'forfeit' || v.reason === 'timeout') { finish(T, { winner: w, reason: v.reason }, false); return; }
+  if (T.over) {
+    if (!T.result.disputed && T.result.winner !== w) toast('⚠ L’adversaire a déclaré un autre résultat que celui calculé ici : ton rejeu des règles fait foi.', 'err');
+    return;
+  }
+  attempt = attempt || 0;
+  clearTimeout(T.disputeTimer);
+  T.disputeTimer = setTimeout(() => {                                      // on laisse le temps aux derniers coups d'arriver
+    if (S !== T || T.over) return;
+    if ((T.pending.size || T.inflight || !T.synced) && attempt < 4) { handleRemoteResult(T, v, attempt + 1); return; }
+    if (T.over) return;
+    finish(T, { winner: 0, reason: 'disputed', disputed: true }, false);   // notre rejeu ne confirme pas : partie annulée, pas de score
+  }, 2500);
+}
+
+// texte de fin de partie, identique pour tous les jeux
+function endText(r) {
+  if (!r) return 'Partie terminée';
+  if (r.disputed) return '⚠ Résultat contesté — partie annulée';
+  if (r.winner === 0) return '🤝 Match nul';
+  const won = r.winner === r.seat;
+  let t = won ? '🏆 Victoire !' : '💀 Défaite';
+  if (r.reason === 'forfeit') t += won ? ' (abandon adverse)' : ' (abandon)';
+  else if (r.reason === 'timeout') t += won ? ' (adversaire absent)' : ' (absence)';
+  else if (r.reason === 'illegal') t += won ? ' (coup illégal adverse)' : ' (coup illégal)';
+  return t;
+}
+function warn(msg) {
+  if (!S) return;
+  S.warn = msg; toast('⚠ ' + msg, 'err'); render();
+}
+
+async function claimTimeout() {
+  const T = S;
+  if (!T || T.over) return;
+  const opp = 3 - T.seat;
+  if (!(T.seated[opp] && !T.present[opp])) { toast('L’adversaire est de retour.'); return; }
+  // Le serveur n'accepte cette réclamation que si SA présence est réellement "false" (voir les règles).
+  // La fin de partie s'affiche quand le résultat revient de la base.
+  await claimResult(T, { winner: T.seat, reason: 'timeout' });
+}
+
+/* ───────────── Quitter / revanche ───────────── */
+async function leave(o) {
+  o = o || {};
+  const T = S;
+  if (!T) return true;
+  if (o.confirm && !T.over && T.seated[1] && T.seated[2]) {
+    if (!window.confirm('Quitter la partie ? Tu perdras par abandon.')) return false;
+  }
+  S = null; T.left = true;
+  T.offs.forEach(f => { try { f(); } catch (e) {} });
+  T.timers.forEach(t => clearInterval(t));
+  clearTimeout(T.turnTimer); clearTimeout(T.disputeTimer);
+  try {
+    if (sdk && db) {
+      const opp = 3 - T.seat;
+      let removed = false;
+      try { await sdk.onDisconnect(T.presRef).cancel(); } catch (e) {}
+      if (!T.seated[1] || !T.seated[2]) {                                               // personne n'a rejoint : on supprime le salon
+        try { await sdk.remove(ref(T)); removed = true; } catch (e) { /* quelqu'un vient d'arriver : on ne supprime pas */ }
+      } else if (!T.over && !T.remoteResult) {                                          // partie en cours : quitter = abandon
+        if (markScored(T.id)) bumpScore(T.game, 'l');
+        await sdk.runTransaction(ref(T, 'result'), cur => cur === null ? { winner: winnerKey(opp), reason: 'forfeit', by: seatKey(T.seat) } : undefined);
+      } else if (T.lastSeen[opp] && serverNow() - T.lastSeen[opp] > 300000) {           // partie finie, adversaire parti depuis > 5 min : on range
+        try { await sdk.remove(ref(T)); removed = true; } catch (e) {}
+      }
+      if (!removed && T.presRef) await sdk.set(T.presRef, sdk.serverTimestamp());
+    }
+  } catch (e) { console.warn(e); }
+  try { localStorage.removeItem('gasmp_last'); } catch (e) {}
+  removeBar();
+  document.body.classList.remove('gasmp-on');
+  try { T.ad.onLeave && T.ad.onLeave(); } catch (e) {}
+  if (T.cfg.onSessionEnd) T.cfg.onSessionEnd();               // la page repasse en mode solo
+  return true;
+}
+
+async function rematch() {
+  const T = S;
+  if (!T || !T.over) return;
+  try {
+    if (T.nextRoom) return await switchTo(T, T.nextRoom);
+    const mySeat = 3 - T.seat;                                              // on échange les places (couleurs / rôles)
+    const id = await createRoom(T.game, mySeat, T.ad.first || 1, T.opts);
+    const tx = await sdk.runTransaction(ref(T, 'nextRoom'), cur => cur === null ? id : undefined);
+    if (tx.committed) { await switchTo(T, id, mySeat, true); }
+    else {                                                                  // l'adversaire a proposé en même temps : on le suit
+      await sdk.remove(sdk.ref(db, 'rooms/' + id)).catch(() => {});
+      await switchTo(T, tx.snapshot.val());
+    }
+  } catch (e) { toast(explain(e), 'err'); }
+}
+
+async function switchTo(T, newId, seat, created) {
+  if (!created) {
+    const r = await joinRoom(newId);
+    seat = r.seat;
+  }
+  S = null; T.left = true;
+  T.offs.forEach(f => { try { f(); } catch (e) {} });
+  T.timers.forEach(t => clearInterval(t));
+  clearTimeout(T.turnTimer); clearTimeout(T.disputeTimer);
+  try { if (T.presRef) { await sdk.onDisconnect(T.presRef).cancel(); await sdk.set(T.presRef, sdk.serverTimestamp()); } } catch (e) {}
+  removeBar();
+  await enter(T.game, newId, seat);
+}
+
+/* ───────────── Interface : barre de partie ───────────── */
+function removeBar() { if (bar) { bar.remove(); bar = null; barRefs = null; } }
+
+function buildBar(T) {
+  removeBar();
+  const q = {};
+  q.code = h('code', { class: 'gasmp-code', title: 'Code du salon' }, formatCode(T.id));
+  q.copyCode = h('button', { class: 'gasmp-btn', type: 'button', onclick: () => copy(formatCode(T.id), 'Code copié ✔') }, '📋 Code');
+  q.copyLink = h('button', { class: 'gasmp-btn', type: 'button', onclick: () => copy(inviteLink(T.id), 'Lien d’invitation copié ✔') }, '🔗 Lien');
+  q.meDot = h('span', { class: 'gasmp-dot' });
+  q.meName = h('input', {
+    class: 'gasmp-name', maxlength: String(NAME_MAX), value: getName(), spellcheck: 'false',
+    'aria-label': 'Ton pseudo (modifiable)', title: 'Clique pour changer ton pseudo',
+    onchange: async ev => { ev.target.value = await setName(ev.target.value); },
+    onkeydown: ev => { if (ev.key === 'Enter') ev.target.blur(); }
+  });
+  q.meTag = h('span', { class: 'gasmp-tag' });
+  q.oppDot = h('span', { class: 'gasmp-dot wait' });
+  q.oppName = h('span', { class: 'gasmp-oppname' }, 'En attente…');
+  q.oppTag = h('span', { class: 'gasmp-tag' });
+  q.status = h('div', { class: 'gasmp-status' });
+  q.score = h('span', { class: 'gasmp-score' });
+  q.claim = h('button', { class: 'gasmp-btn', type: 'button', onclick: claimTimeout, style: 'display:none' }, '🏁 Réclamer la victoire');
+  q.rematch = h('button', { class: 'gasmp-btn primary', type: 'button', onclick: rematch, style: 'display:none' }, '🔁 Revanche');
+  q.quit = h('button', { class: 'gasmp-btn danger', type: 'button', onclick: () => leave({ confirm: true }) }, '⏻ Quitter');
+  q.resetScore = h('button', { class: 'gasmp-btn ghost', type: 'button', title: 'Remettre le score en ligne à zéro', onclick: () => resetScore() }, '⟲');
+
+  bar = h('div', { class: 'gasmp-bar', role: 'region', 'aria-label': 'Partie en ligne' },
+    h('div', { class: 'gasmp-line' },
+      h('span', { class: 'gasmp-badge' }, '🌐 EN LIGNE'),
+      h('span', null, 'Salon ', q.code), q.copyCode, q.copyLink),
+    h('div', { class: 'gasmp-line' },
+      h('span', { class: 'gasmp-player' }, q.meDot, q.meName, q.meTag),
+      h('span', { class: 'gasmp-vs' }, 'VS'),
+      h('span', { class: 'gasmp-player' }, q.oppDot, q.oppName, q.oppTag)),
+    q.status,
+    h('div', { class: 'gasmp-line' }, q.score, q.resetScore, q.claim, q.rematch, q.quit));
+  document.body.append(bar);
+  barRefs = q;
+  render();
+}
+
+function resultText(T) {
+  return endText(T.result && Object.assign({ seat: T.seat }, T.result)) + (T.warn ? ' · ⚠ ' + T.warn : '');
+}
+
+function statusText(T) {
+  const opp = 3 - T.seat;
+  if (!connected) return '⚠ Connexion perdue… reconnexion automatique';
+  if (T.over) return resultText(T);
+  if (!T.seated[opp]) return '⏳ En attente d’un second joueur — partage le code ou le lien';
+  if (!T.synced) return 'Synchronisation…';
+  const custom = T.ad.status && T.ad.status(T);
+  if (custom) return custom;
+  if (!T.present[opp]) return '⚠ ' + nm(T, opp) + ' est hors-ligne…';
+  return T.turn === T.seat ? '▶ À toi de jouer' : '… Tour de ' + nm(T, opp);
+}
+
+function render() {
+  const T = S, q = barRefs;
+  if (!T || !q) return;
+  const opp = 3 - T.seat, L = T.ad.seatLabels || {};
+  q.meDot.className = 'gasmp-dot ' + (connected ? 'on' : 'off');
+  if (document.activeElement !== q.meName && q.meName.value !== getName() && !T.nameEdited) q.meName.value = getName();
+  q.meTag.textContent = L[T.seat] ? '(' + L[T.seat] + ')' : '';
+  q.oppDot.className = 'gasmp-dot ' + (!T.seated[opp] ? 'wait' : T.present[opp] ? 'on' : 'off');
+  q.oppName.textContent = T.seated[opp] ? nm(T, opp) : 'En attente…';
+  q.oppTag.textContent = T.seated[opp] && L[opp] ? '(' + L[opp] + ')' : '';
+  q.status.textContent = statusText(T);
+  q.status.className = 'gasmp-status' + (!connected || (T.seated[opp] && !T.present[opp] && !T.over) ? ' warn' : '');
+  const s = readScore(T.game);
+  q.score.textContent = '';
+  q.score.append('Score en ligne : ', h('b', null, s.w + ' V'), ' · ', h('b', null, s.l + ' D'), ' · ', h('b', null, s.d + ' N'));
+  q.claim.style.display = (!T.over && T.seated[opp] && !T.present[opp] && T.offlineSince && serverNow() - T.offlineSince > CLAIM_AFTER) ? '' : 'none';
+  q.rematch.style.display = T.over ? '' : 'none';
+  q.rematch.textContent = T.nextRoom ? '🔁 Rejoindre la revanche' : '🔁 Revanche';
+}
+
+/* ───────────── Interface : fenêtre "Jouer en ligne" ───────────── */
+function closeModal(silent) {
+  if (!modal) return;
+  const g = modalGame;
+  modal.remove(); modal = null; modalGame = null;
+  document.removeEventListener('keydown', onModalKey);
+  if (!silent && !S && games[g] && games[g].onCancel) games[g].onCancel();
+}
+function onModalKey(ev) { if (ev.key === 'Escape') closeModal(false); }
+
+function openLobby(game, o) {
+  const cfg = games[game];
+  if (!cfg || S) return;
+  closeModal(true);
+  o = o || {};
+  modalGame = game;
+
+  const err = h('div', { class: 'gasmp-err', role: 'alert' });
+  const nameIn = h('input', { class: 'gasmp-input', maxlength: String(NAME_MAX), value: getName(), 'aria-label': 'Pseudo', spellcheck: 'false' });
+  const codeIn = h('input', { class: 'gasmp-input gasmp-codein', placeholder: 'XXXX-XXXX-XXXX', 'aria-label': 'Code du salon', autocapitalize: 'characters', spellcheck: 'false', autocomplete: 'off' });
+  if (o.code) codeIn.value = formatCode(o.code);
+  const btnCreate = h('button', { class: 'gasmp-btn primary wide', type: 'button' }, '＋ Créer un salon');
+  const btnJoin = h('button', { class: 'gasmp-btn', type: 'button' }, 'Rejoindre');
+  const btnCancel = h('button', { class: 'gasmp-btn ghost wide', type: 'button', onclick: () => closeModal(false) }, 'Annuler');
+  const all = [btnCreate, btnJoin, btnCancel];
+  const busy = b => all.forEach(x => { x.disabled = b; });
+  const showErr = msg => { err.textContent = msg || ''; };
+
+  const savePseudo = () => { const n = cleanName(nameIn.value) || getName(); saveName(n); nameIn.value = n; };
+
+  async function run(fn) {
+    showErr(''); busy(true); savePseudo();
+    try { await fn(); }
+    catch (e) { console.warn(e); showErr(explain(e)); busy(false); }
+  }
+  async function create() {
+    await ensureReady();
+    const opts = cfg.roomOptions ? cfg.roomOptions() : {};
+    const id = await createRoom(game, 1, cfg.adapter.first || 1, opts);
+    closeModal(true);
+    await enter(game, id, 1);
+  }
+  async function join(raw) {
+    const id = parseCode(raw);
+    if (!id) throw new GErr('code', 'Code invalide : il contient 12 caractères (lettres et chiffres), ex. K7QP-3M9X-TW2A.');
+    await ensureReady();
+    let res;
+    try { res = await joinRoom(id, g => !!games[g]); }
+    catch (e) {
+      if (e && e.code === 'wrongGame' && PAGES[e.game]) {                  // salon d'un autre jeu : on ouvre la bonne page avec le code
+        showErr('Ce salon est pour « ' + (LABELS[e.game] || e.game) + ' » : redirection…');
+        location.href = PAGES[e.game] + '?room=' + id;
+        return;
+      }
+      throw e;
+    }
+    const g = res.room.game;
+    closeModal(true);
+    await enter(g, id, res.seat);
+  }
+
+  btnCreate.addEventListener('click', () => run(create));
+  btnJoin.addEventListener('click', () => run(() => join(codeIn.value)));
+  codeIn.addEventListener('keydown', ev => { if (ev.key === 'Enter') btnJoin.click(); });
+
+  const body = [];
+  body.push(h('h2', null, '🌐 Jouer en ligne — ' + (LABELS[game] || game)));
+  if (!isConfigured()) {
+    body.push(h('p', { class: 'sub' }, 'Le mode en ligne n’est pas encore configuré sur ce site.'));
+    body.push(h('div', { class: 'gasmp-note' }, 'Crée un projet Firebase gratuit puis renseigne ', h('code', null, 'firebase-config.js'), ' (pas à pas dans ', h('code', null, 'MULTIJOUEUR.md'), '). Les modes solo et 2 joueurs sur le même écran fonctionnent sans rien configurer.'));
+    body.push(h('div', { class: 'gasmp-row' }, btnCancel));
+  } else {
+    body.push(h('p', { class: 'sub' }, 'Aucun compte à créer : crée un salon et envoie le code (ou le lien) à ton adversaire.'));
+    body.push(h('label', null, 'Ton pseudo'));
+    body.push(nameIn);
+    body.push(h('div', { class: 'gasmp-row' }, btnCreate));
+    body.push(h('div', { class: 'gasmp-sep' }, 'OU'));
+    body.push(h('label', null, 'Rejoindre avec un code ou un lien'));
+    body.push(codeIn);
+    body.push(h('div', { class: 'gasmp-row' }, btnJoin, btnCancel));
+    let last = null;
+    try { last = JSON.parse(localStorage.getItem('gasmp_last')); } catch (e) {}
+    if (last && last.id && games[last.game]) {
+      const btnResume = h('button', { class: 'gasmp-btn wide', type: 'button' }, '↩ Reprendre ma dernière partie');
+      btnResume.addEventListener('click', () => run(() => join(last.id).catch(e => { try { localStorage.removeItem('gasmp_last'); } catch (x) {} throw e; })));
+      all.push(btnResume);
+      body.push(h('div', { class: 'gasmp-row' }, btnResume));
+    }
+    body.push(err);
+    body.push(h('div', { class: 'gasmp-note' }, 'Ton identité est un identifiant anonyme généré par Firebase : pas d’e-mail, pas de mot de passe. Un salon expire au bout de 24 h.'));
+  }
+
+  modal = h('div', { class: 'gasmp-modal', role: 'dialog', 'aria-modal': 'true', onclick: ev => { if (ev.target === modal) closeModal(false); } },
+    h('div', { class: 'gasmp-box' }, ...body));
+  document.body.append(modal);
+  document.addEventListener('keydown', onModalKey);
+  setTimeout(() => (o.code ? btnJoin : nameIn).focus(), 30);
+}
+
+/* ───────────── API publique ───────────── */
+/*
+  GasMP.register(game, cfg)   — à appeler une fois par jeu :
+    cfg = {
+      adapter: {
+        first: 1,                      // joueur qui commence (1 ou 2)
+        seatLabels: {1:'Rouge',2:'Jaune'},
+        reset(ctx),                    // repart d'une partie vierge  (ctx = {seat,id,opts,name(k)})
+        isLegal(d, seat) -> bool,      // le coup d est-il légal pour ce joueur ?
+        applyMove(d, seat) -> {result}         // joue le coup ; result = null | {winner: 0|1|2} (0 = nul)
+                                       //   (le tour passe toujours à l'autre joueur : imposé par les règles Firebase)
+        onEnd(r),                      // fin de partie (r.winner, r.reason, r.fresh, r.replay…)
+        // facultatifs : onTurn(seat), onNames(), onReady(), afterApply(d,seat,out), onIdle(),
+        //               status(T), canPlay(), onCommit(c), onReveal(r), onLeave()
+      },
+      roomOptions() -> {…},            // options écrites à la création du salon
+      onEnter(), onSessionEnd(), onCancel(), visible()
+    }
+*/
+function register(game, cfg) {
+  games[game] = cfg;
+  if (booted) return;
+  booted = true;
+  setTimeout(() => {                                       // lien d'invitation ?room=CODE : on ouvre directement le salon
+    const code = roomFromUrl();
+    if (!code) return;
+    const g = Object.keys(games).find(k => games[k].visible && games[k].visible()) || Object.keys(games)[0];
+    if (!g) return;
+    if (games[g].onEnter) games[g].onEnter();              // met le sélecteur sur "En ligne"
+    openLobby(g, { code });
+  }, 0);
+}
+
+window.GasMP = {
+  isConfigured, register,
+  open: (game, o) => openLobby(game, o),
+  active: () => !!S && !S.left,
+  canPlay: () => canPlayT(S),
+  send, leave, rematch, resetScore, endText, warn, toast,
+  seat: () => S ? S.seat : 0,
+  turn: () => S ? S.turn : 0,
+  over: () => !!(S && S.over),
+  name: k => S ? nm(S, k) : 'Joueur ' + k,
+  getName, setName,
+  roomFromUrl, formatCode,
+  // — secret caché : le maître publie un hash, puis révèle le secret à la fin (vérifiable par l'autre) —
+  sha256, randomHex,
+  async commit(secret, len, saltIn) {                       // saltIn : permet de sauvegarder le secret AVANT l'envoi (reprise possible après un plantage)
+    const T = S; if (!T) throw new GErr('nosession', 'Pas de salon.');
+    const salt = saltIn || randomHex(16);
+    const hash = await sha256(salt + ':' + secret);
+    await sdk.set(ref(T, 'commit'), { h: hash, len: len });
+    return salt;
+  },
+  async reveal(secret, salt) {
+    const T = S; if (!T) return;
+    for (let i = 0; i < 50 && !T.remoteResult && S === T && !T.left; i++) await sleep(150);   // les règles exigent que le résultat soit déjà écrit : on l'attend (évite un refus inutile)
+    if (S !== T || T.left) return;
+    for (let i = 0; i < 8; i++) {
+      try { await sdk.set(ref(T, 'reveal'), { w: secret, s: salt }); return; }
+      catch (e) { if (!isDenied(e)) throw e; await sleep(600); }
+    }
+  },
+  async verify(secret, salt, commit) { return !!commit && (await sha256(salt + ':' + secret)) === commit.h; }
+};
+
+})();

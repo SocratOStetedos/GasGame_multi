@@ -1,0 +1,414 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8"/>
+<title>GasGame – La salle d'arcade</title>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Rajdhani:wght@400;600;700&display=swap" rel="stylesheet"/>
+<style>
+:root{
+  --green:#00ff88;
+  --green2:#00cc6a;
+  --dark:#020202;
+  --card:#07110d;
+  --border:#0f2a1c;
+  --text:#eafff5;
+  --muted:#4a7a60;
+  --glow:0 0 20px rgba(0,255,136,.25);
+}
+*{box-sizing:border-box;margin:0;padding:0;}
+body{
+  font-family:'Rajdhani',sans-serif;
+  background:#020202;
+  color:var(--text);
+  min-height:100vh;
+  overflow-x:hidden;
+}
+
+/* ── NOISE OVERLAY ── */
+body::before{
+  content:'';
+  position:fixed;inset:0;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='300' height='300'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.75' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='300' height='300' filter='url(%23n)' opacity='0.03'/%3E%3C/svg%3E");
+  pointer-events:none;z-index:0;
+}
+
+/* ── NAVBAR ── */
+nav{
+  position:sticky;top:0;z-index:100;
+  background:rgba(2,2,2,.92);
+  backdrop-filter:blur(10px);
+  border-bottom:1px solid var(--border);
+  display:flex;align-items:center;
+  padding:0 24px;height:56px;
+  gap:4px;
+}
+.nav-brand{
+  font-family:'Share Tech Mono',monospace;
+  color:var(--green);font-size:1.2rem;
+  text-decoration:none;
+  margin-right:auto;
+  letter-spacing:2px;
+}
+.nav-brand span{color:#fff;}
+nav a:not(.nav-brand){
+  color:var(--muted);
+  text-decoration:none;
+  font-size:.85rem;font-weight:600;
+  letter-spacing:1px;
+  padding:6px 12px;
+  border:1px solid transparent;
+  border-radius:4px;
+  transition:.2s;
+  text-transform:uppercase;
+}
+nav a:not(.nav-brand):hover{
+  color:var(--green);
+  border-color:var(--border);
+  background:rgba(0,255,136,.04);
+}
+.burger{display:none;background:none;border:none;color:var(--green);font-size:1.4rem;cursor:pointer;padding:4px;}
+@media(max-width:700px){
+  .nav-links{
+    display:none;flex-direction:column;
+    position:absolute;top:56px;left:0;right:0;
+    background:rgba(2,2,2,.97);
+    border-bottom:1px solid var(--border);
+    padding:10px;gap:4px;
+    z-index:99;
+  }
+  .nav-links.open{display:flex;}
+  .burger{display:block;margin-left:auto;}
+}
+
+/* ── HERO ── */
+.hero{
+  position:relative;
+  text-align:center;
+  padding:80px 20px 60px;
+  overflow:hidden;
+}
+.hero-grid{
+  position:absolute;inset:0;
+  background-image:
+    linear-gradient(rgba(0,255,136,.05) 1px,transparent 1px),
+    linear-gradient(90deg,rgba(0,255,136,.05) 1px,transparent 1px);
+  background-size:40px 40px;
+  mask-image:radial-gradient(ellipse 80% 80% at 50% 50%,#000 40%,transparent 100%);
+}
+.hero h1{
+  font-family:'Share Tech Mono',monospace;
+  font-size:clamp(2.5rem,8vw,5rem);
+  color:var(--green);
+  letter-spacing:6px;
+  position:relative;
+  text-shadow:0 0 40px rgba(0,255,136,.5);
+}
+.hero h1 span{color:#fff;}
+.hero p{
+  max-width:500px;margin:16px auto 0;
+  color:var(--muted);font-size:1rem;
+  line-height:1.6;position:relative;
+}
+.hero-tag{
+  display:inline-block;
+  margin-top:20px;
+  font-family:'Share Tech Mono',monospace;
+  font-size:.75rem;
+  color:var(--green);
+  border:1px solid var(--border);
+  padding:4px 12px;
+  letter-spacing:2px;
+  position:relative;
+}
+
+/* ── SECTION TITLE ── */
+.section-title{
+  font-family:'Share Tech Mono',monospace;
+  font-size:.75rem;
+  letter-spacing:4px;
+  color:var(--muted);
+  text-transform:uppercase;
+  padding:40px 32px 16px;
+  border-top:1px solid var(--border);
+}
+.section-title span{color:var(--green);}
+
+/* ── GAME GRID ── */
+.games{
+  display:grid;
+  grid-template-columns:repeat(auto-fill,minmax(300px,1fr));
+  gap:1px;
+  border-top:1px solid var(--border);
+  border-left:1px solid var(--border);
+  margin:0 32px 60px;
+}
+.game-card{
+  background:var(--card);
+  border-right:1px solid var(--border);
+  border-bottom:1px solid var(--border);
+  padding:28px;
+  position:relative;
+  overflow:hidden;
+  transition:.3s;
+  display:flex;flex-direction:column;
+}
+.game-card::before{
+  content:'';
+  position:absolute;top:0;left:0;right:0;height:2px;
+  background:var(--green);
+  transform:scaleX(0);transform-origin:left;
+  transition:.3s;
+}
+.game-card:hover::before{transform:scaleX(1);}
+.game-card:hover{background:#0a1a11;}
+
+.game-icon{
+  font-size:2.5rem;margin-bottom:12px;
+}
+.game-name{
+  font-family:'Share Tech Mono',monospace;
+  color:var(--green);
+  font-size:1rem;letter-spacing:2px;
+  text-transform:uppercase;
+  margin-bottom:8px;
+}
+.game-desc{
+  color:var(--muted);font-size:.9rem;
+  line-height:1.55;margin-bottom:20px;flex:1;
+}
+
+/* ── HOW IT WORKS ── */
+.how{
+  background:rgba(0,255,136,.03);
+  border:1px solid var(--border);
+  border-radius:4px;
+  padding:12px 14px;
+  margin-bottom:20px;
+}
+.how-title{
+  font-family:'Share Tech Mono',monospace;
+  font-size:.65rem;
+  letter-spacing:2px;
+  color:var(--green);
+  margin-bottom:8px;
+  text-transform:uppercase;
+}
+.how p{
+  color:#5a8f70;
+  font-size:.82rem;
+  line-height:1.6;
+}
+.how code{
+  font-family:'Share Tech Mono',monospace;
+  color:var(--green);
+  background:rgba(0,255,136,.08);
+  padding:1px 5px;
+  font-size:.78rem;
+}
+
+.play-btn{
+  display:inline-block;
+  background:transparent;
+  border:1px solid var(--green);
+  color:var(--green);
+  font-family:'Share Tech Mono',monospace;
+  font-size:.8rem;
+  letter-spacing:2px;
+  padding:10px 24px;
+  text-decoration:none;
+  text-transform:uppercase;
+  transition:.2s;
+  text-align:center;
+}
+.play-btn:hover{
+  background:var(--green);
+  color:#000;
+  box-shadow:var(--glow);
+}
+
+/* ── FOOTER ── */
+footer{
+  border-top:1px solid var(--border);
+  text-align:center;
+  padding:24px;
+  color:var(--muted);
+  font-family:'Share Tech Mono',monospace;
+  font-size:.7rem;
+  letter-spacing:2px;
+}
+footer span{color:var(--green);}
+
+/* ── SECTION MODE EN LIGNE ── */
+.how.online{border-color:rgba(0,255,136,.25);background:rgba(0,255,136,.05);}
+.how b{color:var(--text);font-weight:600;}
+.steps{display:flex;flex-wrap:wrap;gap:10px;margin:0 32px 28px;font-family:'Share Tech Mono',monospace;font-size:.75rem;letter-spacing:1px;color:var(--muted);}
+.steps div{border:1px solid var(--border);background:var(--card);padding:10px 14px;border-radius:4px;flex:1 1 200px;}
+.steps b{color:var(--green);margin-right:6px;}
+@media(max-width:600px){.steps{margin:0 16px 24px;}}
+@media(max-width:600px){
+  .games{margin:0 0 40px;}
+  .hero{padding:50px 16px 40px;}
+}
+</style>
+</head>
+<body>
+
+<nav>
+  <a class="nav-brand" href="index.html">GAS<span>GAME</span></a>
+  <button class="burger" onclick="toggleNav()" aria-label="Menu">☰</button>
+  <div class="nav-links" id="navLinks">
+    <a href="morpion.html">Morpion</a>
+    <a href="mastermind.html">Mastermind</a>
+    <a href="puissance4.html">Puissance 4</a>
+    <a href="pendu.html">Pendu</a>
+    <a href="echecs_dames.html">Échecs & Dames</a>
+  </div>
+</nav>
+
+<section class="hero">
+  <div class="hero-grid"></div>
+  <h1>GAS<span>GAME</span></h1>
+  <p>Une salle d'arcade codée en HTML, CSS & JavaScript. Cinq jeux classiques, des bots intelligents, du PVP sur le même écran… et maintenant en ligne avec un simple lien.</p>
+  <div class="hero-tag">// 5 JEUX · BOTS IA · PVP · EN LIGNE · SCORES //</div>
+</section>
+
+<div class="section-title">// <span>LES JEUX</span> — CLIQUE ET JOUE</div>
+
+<div class="games">
+
+  <!-- MORPION -->
+  <div class="game-card">
+    <div class="game-icon">⬜</div>
+    <div class="game-name">Morpion</div>
+    <p class="game-desc">Le classique indétrônable. Trois en ligne pour gagner sur une grille 3×3. Simple en apparence, redoutable contre le bot en mode difficile.</p>
+    <div class="how">
+      <div class="how-title">💡 Comment c'est codé ?</div>
+      <p>Le plateau est un <code>tableau de 9 cases</code>. Pour que le bot soit imbattable, on utilise <code>Minimax</code> : l'IA teste toutes les combinaisons possibles et choisit le coup qui maximise ses chances. En mode facile, elle joue au hasard. En mode moyen, elle hésite : parfois au hasard, parfois elle gagne ou te bloque.</p>
+    </div>
+    <div class="how online">
+      <div class="how-title">🌐 Et en ligne ?</div>
+      <p>On envoie juste <code>{i: 4}</code> (le numéro de la case). L'autre navigateur reçoit ce petit message et pose le X ou le O au bon endroit.</p>
+    </div>
+    <a class="play-btn" href="morpion.html">▶ Jouer</a>
+  </div>
+
+  <!-- MASTERMIND -->
+  <div class="game-card">
+    <div class="game-icon">🔵</div>
+    <div class="game-name">Mastermind</div>
+    <p class="game-desc">Déchiffre le code secret de 4 couleurs en 10 essais max. Après chaque tentative, tu reçois des indices — bonne couleur, bonne position ou non.</p>
+    <div class="how">
+      <div class="how-title">💡 Comment c'est codé ?</div>
+      <p>Le code secret est un <code>tableau de 4 couleurs</code> tiré aléatoirement. À chaque essai, on compare case par case : les <code>chevilles noires</code> = bonne position, les <code>chevilles blanches</code> = bonne couleur mais mauvaise place. Contre le bot, c'est lui qui <code>tire le code au hasard</code> et c'est toi qui devines : la difficulté change juste le nombre de couleurs (5, 6 ou 8).</p>
+    </div>
+    <div class="how online">
+      <div class="how-title">🌐 Et en ligne ?</div>
+      <p>Le joueur 1 est le <code>maître</code> : il choisit le code mais n'envoie sur Internet que son <code>empreinte SHA-256</code> (un cadenas fermé). Son navigateur répond tout seul à chaque essai, et à la fin il révèle le code : l'autre navigateur vérifie qu'il n'a pas menti.</p>
+    </div>
+    <a class="play-btn" href="mastermind.html">▶ Jouer</a>
+  </div>
+
+  <!-- PUISSANCE 4 -->
+  <div class="game-card">
+    <div class="game-icon">🟡</div>
+    <div class="game-name">Puissance 4</div>
+    <p class="game-desc">Aligne 4 disques de ta couleur — horizontalement, verticalement ou en diagonale — avant l'adversaire sur une grille 6×7.</p>
+    <div class="how">
+      <div class="how-title">💡 Comment c'est codé ?</div>
+      <p>La grille est une <code>matrice 6×7</code>. Les jetons tombent grâce à la gravité — on remplit de bas en haut. Le bot utilise <code>Minimax + élagage Alpha-Bêta</code> pour couper les branches inutiles et calculer plus vite. Une <code>fonction d'évaluation</code> compte les alignements de 2 ou 3 jetons pour anticiper les coups futurs.</p>
+    </div>
+    <div class="how online">
+      <div class="how-title">🌐 Et en ligne ?</div>
+      <p>On envoie seulement <code>{c: 3}</code> (le numéro de colonne). Chaque navigateur refait tomber le jeton lui-même, donc les deux grilles restent identiques.</p>
+    </div>
+    <a class="play-btn" href="puissance4.html">▶ Jouer</a>
+  </div>
+
+  <!-- PENDU -->
+  <div class="game-card">
+    <div class="game-icon">🪢</div>
+    <div class="game-name">Pendu</div>
+    <p class="game-desc">Trouve le mot caché lettre par lettre avant d'épuiser tes 7 tentatives. Un dessin SVG se construit en temps réel à chaque erreur.</p>
+    <div class="how">
+      <div class="how-title">💡 Comment c'est codé ?</div>
+      <p>Une <code>liste de mots</code> est stockée directement en JS, triée par difficulté. À chaque lettre proposée, on vérifie si elle est dans le mot avec <code>indexOf()</code>. Le dessin du pendu est un <code>SVG</code> : chaque erreur révèle un élément (tête, corps, bras…). En mode 2 joueurs, le joueur 1 saisit son mot via un <code>champ masqué</code>.</p>
+    </div>
+    <div class="how online">
+      <div class="how-title">🌐 Et en ligne ?</div>
+      <p>Le maître garde son mot dans <b>son</b> navigateur et publie seulement son <code>empreinte SHA-256</code>. Tu proposes une lettre, son navigateur répond avec les positions (un nombre binaire appelé <code>masque</code>). À la fin, le mot est révélé et vérifié.</p>
+    </div>
+    <a class="play-btn" href="pendu.html">▶ Jouer</a>
+  </div>
+
+  <!-- ÉCHECS & DAMES -->
+  <div class="game-card">
+    <div class="game-icon">♟️</div>
+    <div class="game-name">Échecs & Dames</div>
+    <p class="game-desc">Deux jeux de plateau dans une seule page. Des Échecs complets avec toutes les règles, et les Dames avec prises obligatoires et promotion en dame.</p>
+    <div class="how">
+      <div class="how-title">💡 Comment c'est codé ?</div>
+      <p>Les Échecs utilisent un <code>tableau de 64 cases</code>. Chaque pièce a ses règles de déplacement ; on génère tous les coups possibles, on les joue sur une <code>copie</code> du plateau et on <b>jette</b> ceux qui laissent ton roi en échec (roque, prise en passant et promotion compris). L'IA utilise <code>Minimax avec Alpha-Bêta</code> et une valeur par pièce (pion=100, cavalier=320, tour=500, dame=900…) pour évaluer la position. Aux Dames, la <code>prise obligatoire</code> et les rafles sont gérées case par case.</p>
+    </div>
+    <div class="how online">
+      <div class="how-title">🌐 Et en ligne ?</div>
+      <p>Aux Échecs, on envoie <code>{f: 52, t: 36}</code> (case de départ, case d'arrivée). Aux Dames, on envoie tout le trajet de la rafle, par exemple <code>"42.28.14"</code>. <b>Chaque navigateur vérifie que le coup est légal</b> : si ton adversaire envoie un coup interdit, il perd la partie.</p>
+    </div>
+    <a class="play-btn" href="echecs_dames.html">▶ Jouer</a>
+  </div>
+
+</div>
+
+
+<div class="section-title">// <span>MODE EN LIGNE</span> — JOUE À DISTANCE</div>
+
+<div class="steps">
+  <div><b>1</b>Choisis « 🌐 En ligne » dans le menu <i>Mode</i> d'un jeu</div>
+  <div><b>2</b>Clique « Créer un salon » : tu reçois un code et un lien</div>
+  <div><b>3</b>Envoie-les à ton pote : il colle le code ou ouvre le lien</div>
+  <div><b>4</b>Vous jouez en direct. Tu peux changer ton pseudo à tout moment</div>
+</div>
+
+<div class="games">
+
+  <div class="game-card">
+    <div class="game-icon">📡</div>
+    <div class="game-name">Comment ça marche ?</div>
+    <p class="game-desc">Pas de serveur à nous : tout tourne dans ton navigateur, avec une base de données gratuite (Firebase) au milieu.</p>
+    <div class="how">
+      <div class="how-title">💡 Comment c'est codé ?</div>
+      <p>Un <code>salon</code> est une petite fiche dans la base, avec un code au hasard de 12 caractères. Chaque coup y est écrit, et le navigateur de l'autre joueur <code>écoute</code> la fiche en direct pour rejouer le coup chez lui. Pour savoir qui est qui sans compte, Firebase donne à chacun un <code>identifiant anonyme</code>. Si ta connexion saute, la page se reconnecte toute seule et rejoue les coups manqués.</p>
+    </div>
+  </div>
+
+  <div class="game-card">
+    <div class="game-icon">🛡️</div>
+    <div class="game-name">Et la triche ?</div>
+    <p class="game-desc">Impossible de rejoindre à trois, de jouer à la place de l'autre ou de modifier un ancien coup.</p>
+    <div class="how">
+      <div class="how-title">💡 Comment c'est codé ?</div>
+      <p>Les <code>règles de sécurité</code> de la base vérifient : 2 places seulement, ton identifiant, ton tour, partie pas finie. Mais la base ne connaît pas les règles des échecs ! Alors <b>chaque navigateur rejoue tous les coups</b> avec ses propres règles, et déclare perdant celui qui triche. Pour le Pendu et le Mastermind, le secret est « mis sous cadenas » avec une <code>empreinte SHA-256</code> avant le début.</p>
+    </div>
+  </div>
+
+  <div class="game-card">
+    <div class="game-icon">⚠️</div>
+    <div class="game-name">Les limites (en vrai)</div>
+    <p class="game-desc">Sans serveur d'arbitrage, on ne peut pas tout garantir. Pour jouer entre potes, c'est largement suffisant.</p>
+    <div class="how">
+      <div class="how-title">💡 À savoir</div>
+      <p>Un tricheur très motivé peut bidouiller <b>son</b> navigateur. Au Pendu et au Mastermind, un maître peut mentir pendant la partie : on le découvre <b>à la fin</b> (avertissement affiché), pas avant. Un salon expire au bout de <code>24 h</code>. Tout est détaillé dans <code>MULTIJOUEUR.md</code>.</p>
+    </div>
+  </div>
+
+</div>
+
+<footer>GasGame &copy; 2026 — Codé avec <span>❤</span> en HTML·CSS·JS</footer>
+
+<script>
+function toggleNav(){
+  document.getElementById('navLinks').classList.toggle('open');
+}
+</script>
+</body>
+</html>

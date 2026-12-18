@@ -1,0 +1,499 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8"/>
+<title>Pendu – GasGame</title>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Rajdhani:wght@400;600;700&display=swap" rel="stylesheet"/>
+<link rel="stylesheet" href="multiplayer.css">
+<style>
+.key.pending{border-color:var(--green);color:var(--green);opacity:.55;}
+#myWord{font-family:'Share Tech Mono',monospace;font-size:.75rem;color:var(--muted);letter-spacing:2px;text-align:center;min-height:16px;}
+:root{--green:#00ff88;--dark:#020202;--card:#07110d;--border:#0f2a1c;--text:#eafff5;--muted:#4a7a60;--red:#e74c3c;--glow:0 0 20px rgba(0,255,136,.3);}
+*{box-sizing:border-box;margin:0;padding:0;}
+body{font-family:'Rajdhani',sans-serif;background:#020202;color:var(--text);min-height:100vh;}
+nav{position:sticky;top:0;z-index:100;background:rgba(2,2,2,.92);backdrop-filter:blur(10px);border-bottom:1px solid var(--border);display:flex;align-items:center;padding:0 24px;height:56px;gap:4px;}
+.nav-brand{font-family:'Share Tech Mono',monospace;color:var(--green);font-size:1.1rem;text-decoration:none;margin-right:auto;letter-spacing:2px;}
+.nav-brand span{color:#fff;}
+nav a:not(.nav-brand){color:var(--muted);text-decoration:none;font-size:.8rem;font-weight:600;letter-spacing:1px;padding:5px 10px;border:1px solid transparent;border-radius:4px;transition:.2s;text-transform:uppercase;}
+nav a:not(.nav-brand):hover{color:var(--green);border-color:var(--border);}
+.burger{display:none;background:none;border:none;color:var(--green);font-size:1.4rem;cursor:pointer;}
+@media(max-width:700px){.nav-links{display:none;flex-direction:column;position:absolute;top:56px;left:0;right:0;background:rgba(2,2,2,.97);border-bottom:1px solid var(--border);padding:10px;gap:4px;z-index:99;}.nav-links.open{display:flex;}.burger{display:block;margin-left:auto;}}
+.page-header{text-align:center;padding:28px 20px 12px;}
+.page-header h1{font-family:'Share Tech Mono',monospace;color:var(--green);font-size:1.8rem;letter-spacing:4px;}
+.page-header p{color:var(--muted);font-size:.9rem;margin-top:6px;}
+.wrapper{display:flex;justify-content:center;padding:10px 16px 40px;gap:24px;flex-wrap:wrap;align-items:flex-start;}
+.panel{background:var(--card);border:1px solid var(--border);border-radius:8px;padding:20px;width:200px;}
+.panel h3{font-family:'Share Tech Mono',monospace;color:var(--green);font-size:.72rem;letter-spacing:2px;margin-bottom:12px;text-transform:uppercase;}
+label{color:var(--muted);font-size:.82rem;display:block;margin-bottom:4px;}
+select{width:100%;background:#000;border:1px solid var(--border);color:var(--text);padding:7px 10px;font-family:'Share Tech Mono',monospace;font-size:.78rem;border-radius:3px;margin-bottom:12px;appearance:none;}
+select:focus{outline:none;border-color:var(--green);}
+.btn{display:block;width:100%;background:transparent;border:1px solid var(--green);color:var(--green);font-family:'Share Tech Mono',monospace;font-size:.72rem;letter-spacing:1px;padding:9px;cursor:pointer;text-transform:uppercase;transition:.2s;border-radius:3px;margin-bottom:8px;}
+.btn:hover{background:var(--green);color:#000;box-shadow:var(--glow);}
+.btn.secondary{border-color:var(--muted);color:var(--muted);}
+.btn.secondary:hover{background:var(--muted);color:#000;box-shadow:none;}
+.score-box{background:#000;border:1px solid var(--border);border-radius:3px;padding:10px;font-family:'Share Tech Mono',monospace;font-size:.72rem;color:var(--muted);line-height:2;}
+.score-box .v{color:var(--green);}
+
+/* ── GAME ── */
+.game-area{display:flex;flex-direction:column;align-items:center;gap:16px;max-width:480px;}
+
+/* SVG Hangman */
+.gallows-wrap{background:var(--card);border:1px solid var(--border);border-radius:6px;padding:10px;}
+#hangman-svg{display:block;}
+#hangman-svg .part{stroke:var(--green);stroke-width:3;stroke-linecap:round;fill:none;opacity:0;transition:opacity .3s;}
+#hangman-svg .part.show{opacity:1;}
+
+/* Word display */
+.word-display{display:flex;gap:10px;flex-wrap:wrap;justify-content:center;}
+.letter-box{
+  width:36px;height:44px;
+  border-bottom:2px solid var(--green);
+  display:flex;align-items:center;justify-content:center;
+  font-family:'Share Tech Mono',monospace;font-size:1.3rem;
+  color:var(--text);position:relative;
+}
+.letter-box.space{border-bottom-color:transparent;width:20px;}
+.letter-box.wrong-letter{color:var(--red);border-bottom-color:var(--red);}
+
+/* Wrong letters */
+.wrong-letters{
+  display:flex;flex-wrap:wrap;gap:6px;justify-content:center;min-height:30px;
+}
+.wrong-letter-badge{
+  font-family:'Share Tech Mono',monospace;font-size:.8rem;
+  color:var(--red);border:1px solid var(--red);
+  border-radius:3px;padding:2px 8px;
+  animation:fadeIn .2s;
+}
+@keyframes fadeIn{from{opacity:0;transform:scale(.8);}to{opacity:1;transform:scale(1);}}
+
+/* Keyboard */
+.keyboard{display:flex;flex-wrap:wrap;gap:5px;justify-content:center;max-width:380px;}
+.key{
+  width:36px;height:36px;background:#000;border:1px solid var(--border);
+  color:var(--text);font-family:'Share Tech Mono',monospace;font-size:.85rem;
+  cursor:pointer;border-radius:3px;transition:.15s;display:flex;align-items:center;justify-content:center;
+}
+.key:hover:not(:disabled){border-color:var(--green);color:var(--green);}
+.key:disabled{opacity:.25;cursor:default;}
+.key.hit{background:rgba(0,255,136,.15);border-color:var(--green);color:var(--green);}
+.key.miss{background:rgba(231,76,60,.1);border-color:var(--red);color:var(--red);}
+
+#status-msg{font-family:'Share Tech Mono',monospace;font-size:.85rem;color:var(--green);letter-spacing:1px;text-align:center;min-height:20px;}
+
+/* PVP setup */
+.pvp-setup{display:none;flex-direction:column;align-items:center;gap:12px;background:var(--card);border:1px solid var(--green);border-radius:8px;padding:20px;max-width:360px;width:100%;}
+.pvp-setup p{color:var(--muted);font-size:.85rem;text-align:center;}
+.pvp-setup input{width:100%;background:#000;border:1px solid var(--green);color:var(--text);padding:10px;font-family:'Share Tech Mono',monospace;font-size:1.2rem;letter-spacing:4px;text-align:center;border-radius:3px;text-transform:uppercase;}
+.pvp-setup input:focus{outline:none;}
+.pvp-setup input[type=password]{-webkit-text-security:disc;}
+.pvp-btn{background:transparent;border:1px solid var(--green);color:var(--green);font-family:'Share Tech Mono',monospace;font-size:.75rem;letter-spacing:1px;padding:9px 20px;cursor:pointer;transition:.2s;text-transform:uppercase;}
+.pvp-btn:hover{background:var(--green);color:#000;}
+</style>
+</head>
+<body>
+
+<nav>
+  <a class="nav-brand" href="index.html">GAS<span>GAME</span></a>
+  <button class="burger" onclick="document.getElementById('nl').classList.toggle('open')">☰</button>
+  <div class="nav-links" id="nl">
+    <a href="morpion.html">Morpion</a>
+    <a href="mastermind.html">Mastermind</a>
+    <a href="puissance4.html">Puissance 4</a>
+    <a href="pendu.html" style="color:var(--green)">Pendu</a>
+    <a href="echecs_dames.html">Échecs & Dames</a>
+  </div>
+</nav>
+
+<div class="page-header">
+  <h1>PENDU</h1>
+  <p>Trouve le mot avant de perdre tes 7 vies</p>
+</div>
+
+<div class="wrapper">
+  <div class="panel solo-only">
+    <h3>// Config</h3>
+    <label>Mode</label>
+    <select id="modeSelect" onchange="onModeChange()">
+      <option value="bot">Vs Bot</option>
+      <option value="pvp">2 Joueurs</option>
+      <option value="online">🌐 En ligne</option>
+    </select>
+    <label>Difficulté</label>
+    <select id="diffSelect" onchange="onModeChange()">
+      <option value="easy">Facile</option>
+      <option value="normal" selected>Moyen</option>
+      <option value="hard">Difficile</option>
+    </select>
+    <button class="btn" onclick="onModeChange()">Nouvelle partie</button>
+    <button class="btn secondary" onclick="resetScore()">Reset score</button>
+    <h3 style="margin-top:14px;">// Score</h3>
+    <div class="score-box">
+      Victoires : <span class="v" id="sw">0</span><br>
+      Défaites : <span class="v" id="sl">0</span>
+    </div>
+  </div>
+
+  <div class="game-area" id="gameArea">
+    <!-- PVP setup -->
+    <div class="pvp-setup" id="pvpSetup">
+      <p id="pvpMsg">Joueur 2, regarde pas !<br>Joueur 1, entre le mot secret :</p>
+      <input type="password" id="pvpInput" placeholder="MOT SECRET" maxlength="20" oninput="this.value=this.value.toUpperCase().replace(/[^A-ZÉÈÊËÀÂÙÛÜÔÎÏ]/g,'')"/>
+      <button class="pvp-btn" id="pvpBtn" onclick="startPvpGame()">Confirmer ▶</button>
+    </div>
+
+    <svg id="hangman-svg" width="180" height="200" viewBox="0 0 180 200">
+      <!-- Structure -->
+      <line class="part show" id="p-base" x1="20" y1="195" x2="160" y2="195"/>
+      <line class="part show" id="p-pole" x1="60" y1="195" x2="60" y2="10"/>
+      <line class="part show" id="p-top" x1="60" y1="10" x2="120" y2="10"/>
+      <line class="part show" id="p-rope" x1="120" y1="10" x2="120" y2="40"/>
+      <!-- Body parts (revealed on error) -->
+      <circle class="part" id="p-head" cx="120" cy="55" r="15"/>
+      <line class="part" id="p-body" x1="120" y1="70" x2="120" y2="120"/>
+      <line class="part" id="p-larm" x1="120" y1="80" x2="95" y2="105"/>
+      <line class="part" id="p-rarm" x1="120" y1="80" x2="145" y2="105"/>
+      <line class="part" id="p-lleg" x1="120" y1="120" x2="95" y2="150"/>
+      <line class="part" id="p-rleg" x1="120" y1="120" x2="145" y2="150"/>
+      <!-- Dead eyes (shown when lost) -->
+      <text class="part" id="p-eyes" x="112" y="60" font-size="14" fill="#e74c3c" font-family="monospace">x x</text>
+    </svg>
+
+    <div id="status-msg">Prêt !</div>
+    <div id="myWord"></div>
+    <div class="word-display" id="wordDisplay"></div>
+    <div class="wrong-letters" id="wrongLetters"></div>
+    <div class="keyboard" id="keyboard"></div>
+  </div>
+</div>
+
+<script src="firebase-config.js"></script>
+<script src="multiplayer.js"></script>
+<script>
+const PARTS=['p-head','p-body','p-larm','p-rarm','p-lleg','p-rleg','p-eyes'];
+const MAX_WRONG=7;
+
+const WORDS={
+  easy:['CHAT','CHIEN','MAISON','ARBRE','POMME','ECOLE','SOLEIL','FLEUR','TABLE','VOITURE','LUNE','BALLE','PORTE','LIVRE','JARDIN'],
+  normal:['PYTHON','CLAVIER','FENETRE','MONTAGNE','BALEINE','DINOSAURE','GUITARE','PLANETE','CHOCOLAT','AVENTURE','MYSTERE','FORTERESSE','ALGORITHME','CASCADE','PIRANHA'],
+  hard:['XYLOPHONE','EPIZOOTIE','QUINCONCE','CHRYSALIDE','HYPOTHEQUE','PARALLAXE','ZEUGME','KAKEMONO','PHYLACTERE','OXYMORE','AMBIGUITÉ','CATACOMBES','EXCENTRIQUE','FILIBUSTIER','GLOSSAIRE']
+};
+
+const ALPHABET='ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('');
+const ACCENTS={'É':'E','È':'E','Ê':'E','Ë':'E','À':'A','Â':'A','Ù':'U','Û':'U','Ü':'U','Ô':'O','Î':'I','Ï':'I'};
+
+let secret='',guessed=[],wrongCount=0,gameOver=false;
+let score={w:0,l:0};
+let pvpMode=false;
+let prevMode='bot';                          // dernier mode hors-ligne (on y revient si on annule / quitte une partie en ligne)
+
+function norm(c){return ACCENTS[c]||c;}
+
+function loadScore(){let s=localStorage.getItem('pendu_score');if(s)score=JSON.parse(s);}
+function saveScore(){localStorage.setItem('pendu_score',JSON.stringify(score));}
+function updateScoreUI(){document.getElementById('sw').textContent=score.w;document.getElementById('sl').textContent=score.l;}
+function resetScore(){score={w:0,l:0};saveScore();updateScoreUI();}
+
+function onModeChange(){
+  const chosen=document.getElementById('modeSelect').value;
+  if(chosen==='online'){if(!GasMP.active())GasMP.open('pendu');return;}   // fenêtre "Jouer en ligne"
+  prevMode=chosen;
+  pvpMode=chosen==='pvp';
+  if(pvpMode){
+    document.getElementById('pvpSetup').style.display='flex';
+    document.getElementById('keyboard').style.display='none';
+    document.getElementById('wordDisplay').innerHTML='';
+    document.getElementById('wrongLetters').innerHTML='';
+    document.getElementById('status-msg').textContent='Joueur 1 : entre le mot secret';
+    resetGallows();
+    document.getElementById('pvpInput').value='';
+  } else {
+    document.getElementById('pvpSetup').style.display='none';
+    document.getElementById('keyboard').style.display='flex';
+    startBotGame();
+  }
+}
+
+function startBotGame(){
+  const diff=document.getElementById('diffSelect').value;
+  const list=WORDS[diff];
+  secret=list[Math.floor(Math.random()*list.length)];
+  startGame();
+}
+
+function startPvpGame(){
+  if(GasMP.active()){onlineConfirmWord();return;}                          // en ligne : le maître publie l'empreinte de son mot
+  const w=document.getElementById('pvpInput').value.trim().toUpperCase();
+  if(w.length<2){alert('Mot trop court !');return;}
+  secret=w;
+  document.getElementById('pvpSetup').style.display='none';
+  document.getElementById('keyboard').style.display='flex';
+  startGame();
+}
+
+function startGame(){
+  guessed=[];wrongCount=0;gameOver=false;
+  resetGallows();
+  buildKeyboard();
+  renderWord();
+  document.getElementById('wrongLetters').innerHTML='';
+  document.getElementById('status-msg').textContent='Devinez le mot !';
+}
+
+function resetGallows(){
+  PARTS.forEach(id=>document.getElementById(id).classList.remove('show'));
+}
+
+function buildKeyboard(){
+  const kb=document.getElementById('keyboard');kb.innerHTML='';
+  ALPHABET.forEach(l=>{
+    const btn=document.createElement('button');
+    btn.className='key';btn.textContent=l;btn.id='k-'+l;
+    btn.onclick=()=>guess(l);
+    kb.appendChild(btn);
+  });
+}
+
+function renderWord(){
+  const wd=document.getElementById('wordDisplay');wd.innerHTML='';
+  for(const ch of secret){
+    const box=document.createElement('div');
+    if(ch===' '){box.className='letter-box space';}
+    else{
+      box.className='letter-box';
+      const normalized=norm(ch);
+      if(guessed.includes(normalized)||guessed.includes(ch)){
+        box.textContent=ch;
+      }
+    }
+    wd.appendChild(box);
+  }
+}
+
+function guess(l){
+  if(GasMP.active()){onlineGuess(l);return;}                               // en ligne : la lettre part vers le maître
+  if(gameOver||guessed.includes(l))return;
+  guessed.push(l);
+  const btn=document.getElementById('k-'+l);
+
+  // check if letter is in secret (by normalizing)
+  let found=false;
+  for(const ch of secret){if(norm(ch)===l||ch===l){found=true;break;}}
+
+  if(found){
+    btn.classList.add('hit');
+    renderWord();
+    // check win
+    const allRevealed=[...secret].every(ch=>ch===' '||guessed.includes(norm(ch))||guessed.includes(ch));
+    if(allRevealed){
+      document.getElementById('status-msg').textContent='🎉 GAGNÉ ! Bravo !';
+      gameOver=true;score.w++;saveScore();updateScoreUI();
+    }
+  } else {
+    btn.classList.add('miss');
+    wrongCount++;
+    showPart(wrongCount-1);
+    addWrongBadge(l);
+    document.getElementById('status-msg').textContent=`❌ Mauvaise lettre ! (${MAX_WRONG-wrongCount} vies restantes)`;
+    if(wrongCount>=MAX_WRONG){
+      document.getElementById('status-msg').textContent=`💀 PERDU ! Le mot était : ${secret}`;
+      revealWord();
+      gameOver=true;score.l++;saveScore();updateScoreUI();
+    }
+  }
+}
+
+function showPart(idx){
+  if(idx<PARTS.length)document.getElementById(PARTS[idx]).classList.add('show');
+}
+
+function addWrongBadge(l){
+  const wl=document.getElementById('wrongLetters');
+  const b=document.createElement('span');b.className='wrong-letter-badge';b.textContent=l;
+  wl.appendChild(b);
+}
+
+function revealWord(){
+  const boxes=document.getElementById('wordDisplay').querySelectorAll('.letter-box:not(.space)');
+  [...secret].forEach((ch,i)=>{
+    if(ch!==' '&&boxes[i]&&!boxes[i].textContent){
+      boxes[i].textContent=ch;
+      boxes[i].classList.add('wrong-letter');
+    }
+  });
+}
+
+document.addEventListener('keydown',e=>{
+  if(e.ctrlKey||e.metaKey||e.altKey)return;
+  const t=e.target;
+  if(t&&/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))return;                 // on tape dans un champ (mot secret, pseudo, code…) : ce n'est pas une lettre du jeu
+  const l=e.key.toUpperCase();
+  if(ALPHABET.includes(l)&&!gameOver)guess(l);
+});
+
+loadScore();updateScoreUI();onModeChange();
+
+/* ───────────── MODE EN LIGNE (voir multiplayer.js) ─────────────
+   Joueur 1 = le MAÎTRE : il choisit le mot, le garde dans SON navigateur et ne publie que son empreinte SHA-256.
+   Joueur 2 = le DEVINEUR : il propose des lettres ; le navigateur du maître répond tout seul (positions de la lettre).
+   À la fin, le maître révèle le mot : l'autre navigateur vérifie l'empreinte et chacune des réponses. */
+const $=id=>document.getElementById(id);
+const newPo=()=>({id:'',seat:0,commit:null,badLen:false,word:null,salt:null,letters:[],awaiting:null,mask:0,wrong:0,answering:false,committing:false,over:false,shown:null,msg:''});
+let po=newPo();
+const secretKey=id=>'gasmp_secret_'+id;
+const fullMask=()=>po.commit?Math.pow(2,po.commit.len)-1:0;
+function maskOf(word,L){let m=0;[...word].forEach((ch,i)=>{if(norm(ch)===L||ch===L)m+=Math.pow(2,i);});return m;}   // bit i = la lettre est en position i
+function hasBit(m,i){return Math.floor(m/Math.pow(2,i))%2===1;}
+
+function onlineGuess(l){
+  if(po.seat!==2||!/^[A-Z]$/.test(l)||po.letters.some(e=>e.l===l)||po.awaiting===l)return;
+  if(!GasMP.canPlay())return;
+  GasMP.send({l:l});
+}
+async function onlineConfirmWord(){
+  const w=$('pvpInput').value.trim().toUpperCase().replace(/[^A-ZÉÈÊËÀÂÙÛÜÔÎÏ]/g,'');
+  if(po.seat!==1||po.commit||po.word)return;
+  if(w.length<2){GasMP.toast('Mot trop court !','err');return;}
+  const salt=GasMP.randomHex(16);
+  try{localStorage.setItem(secretKey(po.id),JSON.stringify({w:w,s:salt}));}catch(e){GasMP.toast('Impossible de garder le mot dans ce navigateur : réessaie hors navigation privée.','err');return;}
+  po.word=w;po.salt=salt;
+  $('pvpInput').value='';
+  syncPendu();
+  ensureCommit();
+}
+/* On publie SEULEMENT l'empreinte (hash) du mot. Même secret + même sel = même empreinte : on peut donc réessayer sans risque
+   (réseau coupé, page rechargée entre la sauvegarde locale et l'envoi…). */
+function ensureCommit(){
+  if(po.seat!==1||!po.word||po.commit||po.committing)return;
+  po.committing=true;
+  GasMP.commit(po.word,[...po.word].length,po.salt)
+    .catch(e=>{if(!/permission_denied/i.test(String(e&&(e.code||e.message))))GasMP.toast('Mot non publié : '+(e&&e.message||e)+' (nouvel essai automatique)','err');})
+    .finally(()=>{po.committing=false;});
+}
+function answerIfNeeded(){
+  if(po.seat!==1||po.answering||po.awaiting===null||!po.word||!GasMP.canPlay())return;
+  po.answering=true;
+  Promise.resolve(GasMP.send({m:maskOf(po.word,po.awaiting)})).finally(()=>{po.answering=false;});   // réponse automatique du maître
+}
+
+function syncPendu(){
+  if(!GasMP.active())return;
+  const master=po.seat===1,needWord=master&&!po.commit&&!po.word;
+  $('pvpSetup').style.display=needWord?'flex':'none';
+  $('keyboard').style.display=needWord?'none':'flex';
+  if(needWord){$('pvpMsg').innerHTML='Tu es le <b>maître</b> : choisis le mot secret.<br>Il reste dans ton navigateur, seule son empreinte est publiée.';}
+  $('myWord').textContent=master&&po.word?'Ton mot : '+po.word:'';
+  // clavier : lettres validées (vert / rouge) et lettre en attente de réponse
+  ALPHABET.forEach(L=>{
+    const b=$('k-'+L);if(!b)return;
+    const e=po.letters.find(x=>x.l===L);
+    b.classList.toggle('hit',!!e&&e.m>0);b.classList.toggle('miss',!!e&&e.m===0);b.classList.toggle('pending',po.awaiting===L);
+    b.disabled=!!e||po.over;
+  });
+  // potence + lettres ratées
+  resetGallows();for(let i=0;i<po.wrong;i++)showPart(i);
+  const wl=$('wrongLetters');wl.innerHTML='';
+  po.letters.filter(e=>e.m===0).forEach(e=>{const b=document.createElement('span');b.className='wrong-letter-badge';b.textContent=e.l;wl.appendChild(b);});
+  renderOnlineWord();
+  $('status-msg').textContent=po.msg;
+}
+function renderOnlineWord(){
+  const wd=$('wordDisplay');wd.innerHTML='';
+  if(!po.commit||po.badLen)return;
+  const full=po.shown||(po.over&&po.word)||null;
+  for(let i=0;i<po.commit.len;i++){
+    const box=document.createElement('div');box.className='letter-box';
+    const hit=po.letters.find(e=>hasBit(e.m,i));
+    if(hit)box.textContent=full?full[i]:hit.l;
+    else if(full){box.textContent=full[i];box.classList.add('wrong-letter');}
+    wd.appendChild(box);
+  }
+}
+
+async function onlineVerify(rv){
+  if(!po.commit)return false;
+  let ok=false;try{ok=await GasMP.verify(rv.w,rv.s,po.commit);}catch(e){}
+  if(!ok){GasMP.warn('Le mot révélé ne correspond pas à l’empreinte publiée au début : le maître a triché, ne compte pas cette partie.');return false;}
+  if([...rv.w].length!==po.commit.len){GasMP.warn('Le mot révélé n’a pas la longueur annoncée : partie à ne pas compter.');return false;}
+  for(const e of po.letters){
+    if(maskOf(rv.w,e.l)!==e.m){GasMP.warn('Le maître a menti sur la lettre '+e.l+' : ne compte pas cette partie.');return false;}
+  }
+  po.shown=rv.w;
+  return true;
+}
+
+GasMP.register('pendu',{
+  visible:()=>true,
+  onEnter(){const m=$('modeSelect');if(m.value!=='online')prevMode=m.value;m.value='online';},
+  onCancel(){$('modeSelect').value=prevMode;},
+  onSessionEnd(){$('modeSelect').value=prevMode;onModeChange();},
+  adapter:{
+    first:2,                                   // le devineur (place 2) joue en premier ; le maître répond (les tours alternent toujours)
+    seatLabels:{1:'Maître',2:'Devineur'},
+    reset(ctx){
+      po=newPo();po.id=ctx.id;po.seat=ctx.seat;gameOver=false;
+      if(ctx.seat===1){try{const s=JSON.parse(localStorage.getItem(secretKey(ctx.id)));if(s&&typeof s.w==='string'&&typeof s.s==='string'){po.word=s.w;po.salt=s.s;}}catch(e){}}
+      buildKeyboard();
+      po.msg=ctx.seat===1?'Choisis ton mot secret':'Le maître choisit le mot…';
+      syncPendu();
+    },
+    onCommit(c){
+      po.commit=c;
+      po.badLen=!(Number.isInteger(c.len)&&c.len>=2&&c.len<=20);
+      if(po.badLen)GasMP.warn('Le maître a publié une longueur de mot invalide.');
+      else po.msg=po.seat===2?'Devine le mot ! ('+MAX_WRONG+' vies)':'Le devineur joue…';
+      syncPendu();
+    },
+    canPlay(){
+      if(!po.commit||po.badLen||po.over)return false;
+      return po.seat===2?po.awaiting===null:po.seat===1?(!!po.word&&po.awaiting!==null):false;
+    },
+    isLegal(d,seat){
+      if(!po.commit||po.badLen||Object.keys(d).length!==1)return false;
+      if(seat===2)return po.awaiting===null&&typeof d.l==='string'&&/^[A-Z]$/.test(d.l)&&!po.letters.some(e=>e.l===d.l);
+      if(seat===1){
+        if(po.awaiting===null||!Number.isInteger(d.m)||d.m<0||d.m>fullMask())return false;
+        for(let i=0;i<po.commit.len;i++)if(hasBit(d.m,i)&&hasBit(po.mask,i))return false;   // une position ne peut être révélée qu'une fois
+        return true;
+      }
+      return false;
+    },
+    applyMove(d,seat){
+      if(seat===2){po.awaiting=d.l;po.msg='… le maître vérifie « '+d.l+' »';return{};}
+      const L=po.awaiting;po.awaiting=null;po.letters.push({l:L,m:d.m});
+      if(d.m>0){let add=0;for(let i=0;i<po.commit.len;i++)if(hasBit(d.m,i))add+=Math.pow(2,i);po.mask+=add;po.msg='✅ « '+L+' » est dans le mot';}
+      else{po.wrong++;po.msg='❌ « '+L+' » n’est pas dans le mot ('+(MAX_WRONG-po.wrong)+' vie'+(MAX_WRONG-po.wrong>1?'s':'')+' restante'+(MAX_WRONG-po.wrong>1?'s':'')+')';}
+      syncPendu();
+      if(po.mask===fullMask())return{result:{winner:2}};                     // toutes les positions sont trouvées : le devineur gagne
+      if(po.wrong>=MAX_WRONG)return{result:{winner:1}};                      // plus de vies : le maître gagne
+      return{};
+    },
+    onTurn(){syncPendu();},
+    onReady(){syncPendu();},
+    onIdle(){syncPendu();ensureCommit();answerIfNeeded();},
+    status(T){
+      if(!T.present[3-T.seat])return'';                                      // laisse l'alerte "hors-ligne" s'afficher
+      if(!po.commit)return T.seat===1?'✏ Choisis ton mot secret ci-dessus':'⏳ '+GasMP.name(1)+' choisit le mot secret…';
+      if(po.badLen)return'⚠ Mot invalide : quitte la partie';
+      if(T.seat===1&&!po.word)return'⚠ Ton mot est introuvable sur cet appareil : quitte la partie (la revanche est possible)';
+      if(po.awaiting!==null)return T.seat===1?'Réponse envoyée…':'… '+GasMP.name(1)+' vérifie « '+po.awaiting+' »';
+      const lives=MAX_WRONG-po.wrong;
+      return T.seat===2?'▶ À toi : choisis une lettre ('+lives+' vies)':'… '+GasMP.name(2)+' choisit une lettre ('+lives+' vies)';
+    },
+    onEnd(r){
+      gameOver=true;po.over=true;
+      po.msg=r.reason==='rules'?(r.winner===2?'🎉 Le mot a été trouvé ! ':'💀 Pendu ! ')+r.text:r.text;
+      if(po.seat===1&&po.word&&po.commit)Promise.resolve(GasMP.reveal(po.word,po.salt)).catch(()=>{});   // le maître révèle son mot : l'autre navigateur le vérifie
+      syncPendu();
+    },
+    async onReveal(rv){
+      const ok=await onlineVerify(rv);                                       // le mot n'est affiché que s'il correspond à l'empreinte et aux réponses
+      if(ok&&!po.msg.includes('le mot était'))po.msg+=' — le mot était : '+rv.w;
+      syncPendu();
+    }
+  }
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,408 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8"/>
+<title>Puissance 4 – GasGame</title>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Rajdhani:wght@400;600;700&display=swap" rel="stylesheet"/>
+<link rel="stylesheet" href="multiplayer.css">
+<style>
+:root{
+  --green:#00ff88;--dark:#020202;--card:#07110d;
+  --border:#0f2a1c;--text:#eafff5;--muted:#4a7a60;
+  --p1:#e74c3c;--p2:#f1c40f;
+  --glow:0 0 20px rgba(0,255,136,.3);
+}
+*{box-sizing:border-box;margin:0;padding:0;}
+body{font-family:'Rajdhani',sans-serif;background:#020202;color:var(--text);min-height:100vh;}
+
+nav{position:sticky;top:0;z-index:100;background:rgba(2,2,2,.92);backdrop-filter:blur(10px);border-bottom:1px solid var(--border);display:flex;align-items:center;padding:0 24px;height:56px;gap:4px;}
+.nav-brand{font-family:'Share Tech Mono',monospace;color:var(--green);font-size:1.1rem;text-decoration:none;margin-right:auto;letter-spacing:2px;}
+.nav-brand span{color:#fff;}
+nav a:not(.nav-brand){color:var(--muted);text-decoration:none;font-size:.8rem;font-weight:600;letter-spacing:1px;padding:5px 10px;border:1px solid transparent;border-radius:4px;transition:.2s;text-transform:uppercase;}
+nav a:not(.nav-brand):hover{color:var(--green);border-color:var(--border);}
+.burger{display:none;background:none;border:none;color:var(--green);font-size:1.4rem;cursor:pointer;}
+@media(max-width:700px){.nav-links{display:none;flex-direction:column;position:absolute;top:56px;left:0;right:0;background:rgba(2,2,2,.97);border-bottom:1px solid var(--border);padding:10px;gap:4px;z-index:99;}.nav-links.open{display:flex;}.burger{display:block;margin-left:auto;}}
+
+.page-header{text-align:center;padding:28px 20px 12px;}
+.page-header h1{font-family:'Share Tech Mono',monospace;color:var(--green);font-size:1.8rem;letter-spacing:4px;}
+.page-header p{color:var(--muted);font-size:.9rem;margin-top:6px;}
+
+.wrapper{display:flex;justify-content:center;padding:10px 16px 40px;gap:24px;flex-wrap:wrap;align-items:flex-start;}
+
+.panel{background:var(--card);border:1px solid var(--border);border-radius:8px;padding:20px;width:200px;}
+.panel h3{font-family:'Share Tech Mono',monospace;color:var(--green);font-size:.72rem;letter-spacing:2px;margin-bottom:12px;text-transform:uppercase;}
+label{color:var(--muted);font-size:.82rem;display:block;margin-bottom:4px;}
+select{width:100%;background:#000;border:1px solid var(--border);color:var(--text);padding:7px 10px;font-family:'Share Tech Mono',monospace;font-size:.78rem;border-radius:3px;margin-bottom:12px;appearance:none;}
+select:focus{outline:none;border-color:var(--green);}
+.btn{display:block;width:100%;background:transparent;border:1px solid var(--green);color:var(--green);font-family:'Share Tech Mono',monospace;font-size:.72rem;letter-spacing:1px;padding:9px;cursor:pointer;text-transform:uppercase;transition:.2s;border-radius:3px;margin-bottom:8px;}
+.btn:hover{background:var(--green);color:#000;box-shadow:var(--glow);}
+.btn.secondary{border-color:var(--muted);color:var(--muted);}
+.btn.secondary:hover{background:var(--muted);color:#000;box-shadow:none;}
+.score-box{background:#000;border:1px solid var(--border);border-radius:3px;padding:10px;font-family:'Share Tech Mono',monospace;font-size:.72rem;color:var(--muted);margin-top:4px;line-height:2;}
+.score-box .v{color:var(--green);}
+
+/* ── BOARD ── */
+.game-area{display:flex;flex-direction:column;align-items:center;gap:14px;}
+#status{font-family:'Share Tech Mono',monospace;font-size:.9rem;letter-spacing:1px;color:var(--green);text-align:center;}
+.turn-ind{display:flex;align-items:center;gap:8px;font-size:.8rem;color:var(--muted);font-family:'Share Tech Mono',monospace;}
+.turn-disc{width:18px;height:18px;border-radius:50%;transition:.3s;}
+
+/* drop arrows */
+.arrows{display:flex;gap:4px;margin-bottom:2px;}
+.arr-btn{
+  width:54px;height:24px;background:transparent;border:none;
+  color:var(--muted);font-size:1rem;cursor:pointer;transition:.2s;
+  display:flex;align-items:center;justify-content:center;
+  border-radius:3px;
+}
+.arr-btn:hover:not(:disabled){color:var(--green);background:rgba(0,255,136,.07);}
+.arr-btn:disabled{opacity:.2;cursor:default;}
+
+.board-grid{
+  display:grid;
+  grid-template-columns:repeat(7,54px);
+  grid-template-rows:repeat(6,54px);
+  gap:5px;
+  background:var(--card);
+  border:1px solid var(--border);
+  border-radius:6px;
+  padding:10px;
+}
+.cell{
+  width:54px;height:54px;border-radius:50%;
+  background:#000;border:1px solid var(--border);
+  transition:.15s;display:flex;align-items:center;justify-content:center;
+}
+.cell.p1{background:var(--p1);border-color:var(--p1);box-shadow:0 0 8px rgba(231,76,60,.4);}
+.cell.p2{background:var(--p2);border-color:var(--p2);box-shadow:0 0 8px rgba(241,196,15,.4);}
+.cell.win-cell{animation:blink .5s infinite alternate;}
+@keyframes blink{from{opacity:1;}to{opacity:.4;}}
+
+@media(max-width:480px){
+  .board-grid{grid-template-columns:repeat(7,42px);grid-template-rows:repeat(6,42px);gap:4px;padding:8px;}
+  .cell{width:42px;height:42px;}
+  .arrows{gap:4px;}
+  .arr-btn{width:42px;}
+}
+</style>
+</head>
+<body>
+
+<nav>
+  <a class="nav-brand" href="index.html">GAS<span>GAME</span></a>
+  <button class="burger" onclick="document.getElementById('nl').classList.toggle('open')">☰</button>
+  <div class="nav-links" id="nl">
+    <a href="morpion.html">Morpion</a>
+    <a href="mastermind.html">Mastermind</a>
+    <a href="puissance4.html" style="color:var(--green)">Puissance 4</a>
+    <a href="pendu.html">Pendu</a>
+    <a href="echecs_dames.html">Échecs & Dames</a>
+  </div>
+</nav>
+
+<div class="page-header">
+  <h1>PUISSANCE 4</h1>
+  <p>Aligne 4 disques avant l'adversaire</p>
+</div>
+
+<div class="wrapper">
+  <div class="panel solo-only">
+    <h3>// Config</h3>
+    <label>Mode</label>
+    <select id="modeSelect" onchange="init()">
+      <option value="bot">Vs Bot</option>
+      <option value="pvp">2 Joueurs</option>
+      <option value="online">🌐 En ligne</option>
+    </select>
+    <label>Difficulté</label>
+    <select id="diffSelect" onchange="init()">
+      <option value="easy">Facile</option>
+      <option value="normal" selected>Moyen</option>
+      <option value="hard">Difficile</option>
+    </select>
+    <button class="btn" onclick="init()">Nouvelle partie</button>
+    <button class="btn secondary" onclick="resetScore()">Reset score</button>
+    <h3 style="margin-top:14px;">// Score</h3>
+    <div class="score-box">
+      <span style="color:var(--p1);">●</span> J1 Rouge : <span class="v" id="s1">0</span><br>
+      <span style="color:var(--p2);">●</span> J2/Bot : <span class="v" id="s2">0</span><br>
+      Nuls : <span class="v" id="sd">0</span>
+    </div>
+  </div>
+
+  <div class="game-area">
+    <div class="turn-ind">
+      <div class="turn-disc" id="turnDisc"></div>
+      <span id="status">Début de partie</span>
+    </div>
+    <div class="arrows" id="arrows"></div>
+    <div class="board-grid" id="grid"></div>
+  </div>
+</div>
+
+<script src="firebase-config.js"></script>
+<script src="multiplayer.js"></script>
+<script>
+const ROWS=6,COLS=7;
+let board,gameOver,turn; // 1 or 2
+let score={p1:0,p2:0,d:0};
+
+function loadScore(){let s=localStorage.getItem('p4_score');if(s)score=JSON.parse(s);}
+function saveScore(){localStorage.setItem('p4_score',JSON.stringify(score));}
+function updateScoreUI(){document.getElementById('s1').textContent=score.p1;document.getElementById('s2').textContent=score.p2;document.getElementById('sd').textContent=score.d;}
+function resetScore(){score={p1:0,p2:0,d:0};saveScore();updateScoreUI();}
+
+function init(){
+  // "En ligne" : on ouvre la fenêtre de salon au lieu de lancer une partie locale
+  if(document.getElementById('modeSelect').value==='online'){ if(!GasMP.active())GasMP.open('connect4'); return; }
+  resetBoard();
+}
+
+function resetBoard(){
+  board=Array.from({length:ROWS},()=>Array(COLS).fill(0));
+  gameOver=false;turn=1;
+  renderBoard();buildArrows();updateTurnUI();
+}
+
+function renderBoard(){
+  const g=document.getElementById('grid');g.innerHTML='';
+  for(let r=0;r<ROWS;r++)for(let c=0;c<COLS;c++){
+    const cell=document.createElement('div');
+    cell.className='cell';
+    if(board[r][c]===1)cell.classList.add('p1');
+    if(board[r][c]===2)cell.classList.add('p2');
+    cell.id=`c${r}-${c}`;
+    g.appendChild(cell);
+  }
+}
+
+function buildArrows(){
+  const a=document.getElementById('arrows');a.innerHTML='';
+  for(let c=0;c<COLS;c++){
+    const b=document.createElement('button');
+    b.className='arr-btn';b.textContent='▼';b.id=`arr${c}`;
+    b.onclick=(()=>{const col=c;return()=>drop(col);})();
+    a.appendChild(b);
+  }
+}
+
+function updateTurnUI(){
+  const disc=document.getElementById('turnDisc');
+  disc.style.background=turn===1?'var(--p1)':'var(--p2)';
+  const mode=document.getElementById('modeSelect').value;
+  if(!gameOver){
+    document.getElementById('status').textContent=
+      mode==='bot'&&turn===2?'Bot réfléchit...':`Joueur ${turn} – ${turn===1?'Rouge':'Jaune'}`;
+  }
+}
+
+function drop(col){
+  // Mode en ligne : on envoie le coup au salon (le jeton tombe quand le coup est validé)
+  if(GasMP.active()){ if(GasMP.canPlay())GasMP.send({c:col}); return; }
+  if(gameOver)return;
+  const mode=document.getElementById('modeSelect').value;
+  if(mode==='bot'&&turn===2)return;
+
+  const row=lowestEmpty(board,col);
+  if(row===-1)return;
+
+  board[row][col]=turn;
+  renderBoard();
+
+  const win=checkWin(board,row,col,turn);
+  if(win){endGame(win,turn);return;}
+  if(isDraw(board)){endDraw();return;}
+
+  turn=turn===1?2:1;updateTurnUI();
+
+  if(mode==='bot'&&turn===2){
+    setArrows(false);
+    setTimeout(()=>{botMove();setArrows(true);},350);
+  }
+}
+
+function setArrows(enabled){
+  for(let c=0;c<COLS;c++){
+    const b=document.getElementById('arr'+c);
+    if(b)b.disabled=!enabled;
+  }
+}
+
+function lowestEmpty(b,col){
+  for(let r=ROWS-1;r>=0;r--)if(b[r][col]===0)return r;
+  return -1;
+}
+
+function isDraw(b){return b[0].every((v,c)=>lowestEmpty(b,c)===-1);}
+
+function checkWin(b,row,col,p){
+  const dirs=[[0,1],[1,0],[1,1],[1,-1]];
+  for(const [dr,dc] of dirs){
+    let cells=[[row,col]];
+    for(let s=1;s<=3;s++){const r2=row+dr*s,c2=col+dc*s;if(inBounds(r2,c2)&&b[r2][c2]===p)cells.push([r2,c2]);else break;}
+    for(let s=1;s<=3;s++){const r2=row-dr*s,c2=col-dc*s;if(inBounds(r2,c2)&&b[r2][c2]===p)cells.push([r2,c2]);else break;}
+    if(cells.length>=4)return cells;
+  }
+  return null;
+}
+
+function inBounds(r,c){return r>=0&&r<ROWS&&c>=0&&c<COLS;}
+
+function endGame(winCells,p){
+  gameOver=true;
+  winCells.forEach(([r,c])=>document.getElementById(`c${r}-${c}`).classList.add('win-cell'));
+  const mode=document.getElementById('modeSelect').value;
+  document.getElementById('status').textContent=
+    mode==='bot'&&p===2?'Bot gagne ! 🤖':p===1?'Joueur 1 gagne ! 🎉':'Joueur 2 gagne ! 🎉';
+  if(p===1){score.p1++;} else{score.p2++;}
+  saveScore();updateScoreUI();
+}
+
+function endDraw(){
+  gameOver=true;
+  document.getElementById('status').textContent='Match nul !';
+  score.d++;saveScore();updateScoreUI();
+}
+
+/* ── BOT ── */
+function botMove(){
+  if(GasMP.active())return;   // le bot ne joue jamais dans une partie en ligne
+  const diff=document.getElementById('diffSelect').value;
+  let col;
+  if(diff==='easy')col=randomCol();
+  else if(diff==='normal')col=mediumCol();
+  else col=bestCol();
+
+  if(col===-1)col=randomCol();
+  const row=lowestEmpty(board,col);
+  if(row===-1)return;
+  board[row][col]=2;renderBoard();
+
+  const win=checkWin(board,row,col,2);
+  if(win){endGame(win,2);return;}
+  if(isDraw(board)){endDraw();return;}
+
+  turn=1;updateTurnUI();
+}
+
+function validCols(b){return Array.from({length:COLS},(_,c)=>c).filter(c=>lowestEmpty(b,c)!==-1);}
+function randomCol(){const v=validCols(board);return v[Math.floor(Math.random()*v.length)];}
+
+function mediumCol(){
+  // win if possible
+  for(const c of validCols(board)){const r=lowestEmpty(board,c);board[r][c]=2;const w=checkWin(board,r,c,2);board[r][c]=0;if(w)return c;}
+  // block
+  for(const c of validCols(board)){const r=lowestEmpty(board,c);board[r][c]=1;const w=checkWin(board,r,c,1);board[r][c]=0;if(w)return c;}
+  return randomCol();
+}
+
+function bestCol(){
+  const depth=document.getElementById('diffSelect').value==='hard'?6:4;
+  let best=-Infinity,bestC=-1;
+  for(const c of validCols(board)){
+    const r=lowestEmpty(board,c);
+    board[r][c]=2;
+    const sc=minimax(board,depth-1,false,-Infinity,Infinity);
+    board[r][c]=0;
+    if(sc>best){best=sc;bestC=c;}
+  }
+  return bestC;
+}
+
+function minimax(b,depth,isMax,alpha,beta){
+  // terminal checks
+  for(let r=0;r<ROWS;r++)for(let c=0;c<COLS;c++){
+    if(b[r][c]===0)continue;
+    if(checkWin(b,r,c,b[r][c])){return b[r][c]===2?10000+depth:-10000-depth;}
+  }
+  if(isDraw(b)||depth===0)return evalBoard(b);
+
+  const cols=validCols(b);
+  if(isMax){
+    let best=-Infinity;
+    for(const c of cols){const r=lowestEmpty(b,c);b[r][c]=2;best=Math.max(best,minimax(b,depth-1,false,alpha,beta));b[r][c]=0;alpha=Math.max(alpha,best);if(beta<=alpha)break;}
+    return best;
+  } else {
+    let best=Infinity;
+    for(const c of cols){const r=lowestEmpty(b,c);b[r][c]=1;best=Math.min(best,minimax(b,depth-1,true,alpha,beta));b[r][c]=0;beta=Math.min(beta,best);if(beta<=alpha)break;}
+    return best;
+  }
+}
+
+function evalBoard(b){
+  let score=0;
+  // center column preference
+  const center=3;
+  let centerCount=0;
+  for(let r=0;r<ROWS;r++)if(b[r][center]===2)centerCount++;
+  score+=centerCount*3;
+
+  // horizontal, vertical, diagonal windows
+  const dirs=[[0,1],[1,0],[1,1],[1,-1]];
+  for(let r=0;r<ROWS;r++)for(let c=0;c<COLS;c++){
+    for(const [dr,dc] of dirs){
+      const w=[];
+      for(let k=0;k<4;k++){const r2=r+dr*k,c2=c+dc*k;if(inBounds(r2,c2))w.push(b[r2][c2]);}
+      if(w.length===4)score+=evalWindow(w);
+    }
+  }
+  return score;
+}
+
+function evalWindow(w){
+  const b2=w.filter(v=>v===2).length;
+  const b1=w.filter(v=>v===1).length;
+  const empty=w.filter(v=>v===0).length;
+  if(b2===4)return 100;
+  if(b2===3&&empty===1)return 5;
+  if(b2===2&&empty===2)return 2;
+  if(b1===3&&empty===1)return -4;
+  return 0;
+}
+
+loadScore();updateScoreUI();init();
+
+/* ───────────── MODE EN LIGNE (voir multiplayer.js) ─────────────
+   La page décrit seulement les règles ; multiplayer.js s'occupe de Firebase.
+   Joueur 1 = Rouge (il commence), joueur 2 = Jaune. Un coup = {c: numéro de colonne}. */
+let prevMode='bot', winCells=null;
+const modeSel=document.getElementById('modeSelect');
+modeSel.addEventListener('change',()=>{ if(modeSel.value!=='online')prevMode=modeSel.value; });
+
+GasMP.register('connect4',{
+  visible:()=>true,
+  onEnter(){ if(modeSel.value!=='online')prevMode=modeSel.value; modeSel.value='online'; },
+  onCancel(){ modeSel.value=prevMode; },                   // fenêtre fermée sans rejoindre
+  onSessionEnd(){ modeSel.value=prevMode; init(); },       // on quitte le salon : retour au solo
+  adapter:{
+    first:1,
+    seatLabels:{1:'Rouge',2:'Jaune'},
+    reset(){ winCells=null; resetBoard(); setArrows(false); },
+    isLegal(d){ return Number.isInteger(d.c)&&d.c>=0&&d.c<COLS&&lowestEmpty(board,d.c)!==-1; },
+    applyMove(d,seat){
+      const r=lowestEmpty(board,d.c);
+      board[r][d.c]=seat;
+      renderBoard();
+      const w=checkWin(board,r,d.c,seat);
+      if(w){ winCells=w; return {result:{winner:seat}}; }
+      if(isDraw(board)) return {result:{winner:0}};
+      return {};
+    },
+    onTurn(seat){
+      turn=seat;
+      document.getElementById('turnDisc').style.background=seat===1?'var(--p1)':'var(--p2)';
+      const colour=seat===1?'Rouge':'Jaune';
+      document.getElementById('status').textContent=(seat===GasMP.seat()?'À toi':'Tour de '+GasMP.name(seat))+' – '+colour;
+    },
+    onIdle(){ setArrows(GasMP.canPlay()); },               // flèches actives seulement à mon tour
+    onEnd(r){
+      gameOver=true; setArrows(false);
+      document.getElementById('status').textContent=r.text;
+      if(winCells)winCells.forEach(([row,c])=>{ const el=document.getElementById(`c${row}-${c}`); if(el)el.classList.add('win-cell'); });
+    }
+  }
+});
+</script>
+</body>
+</html>

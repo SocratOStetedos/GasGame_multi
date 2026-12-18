@@ -1,0 +1,141 @@
+/* =====================================================================
+   GasGame — multiplayer.css
+   Salon (fenêtre), barre de partie en ligne et notifications.
+   Réutilise les variables des pages (--green, --border, --muted, --text).
+   ===================================================================== */
+
+body.gasmp-on { padding-bottom: 150px; }
+
+/* ── Fenêtre "Jouer en ligne" ── */
+.gasmp-modal {
+  position: fixed; inset: 0; z-index: 400;
+  background: rgba(0, 0, 0, .82);
+  display: flex; align-items: center; justify-content: center;
+  padding: 16px; overflow-y: auto;
+  animation: gasmp-fade .18s ease-out;
+}
+@keyframes gasmp-fade { from { opacity: 0; } to { opacity: 1; } }
+
+.gasmp-box {
+  width: 100%; max-width: 420px;
+  background: var(--card, #07110d);
+  border: 1px solid var(--green, #00ff88);
+  border-radius: 10px; padding: 22px;
+  box-shadow: 0 0 40px rgba(0, 255, 136, .15);
+  font-family: 'Rajdhani', system-ui, sans-serif;
+  color: var(--text, #eafff5);
+}
+.gasmp-box h2 {
+  margin: 0 0 4px; font-family: 'Share Tech Mono', monospace;
+  color: var(--green, #00ff88); font-size: 1.05rem; letter-spacing: 2px; text-transform: uppercase;
+}
+.gasmp-box p.sub { margin: 0 0 16px; color: var(--muted, #4a7a60); font-size: .88rem; line-height: 1.45; }
+.gasmp-box label {
+  display: block; margin: 12px 0 4px; font-size: .8rem; letter-spacing: 1px;
+  color: var(--muted, #4a7a60); text-transform: uppercase;
+}
+.gasmp-sep {
+  display: flex; align-items: center; gap: 10px; margin: 18px 0 2px;
+  color: var(--muted, #4a7a60); font-family: 'Share Tech Mono', monospace; font-size: .7rem; letter-spacing: 2px;
+}
+.gasmp-sep::before, .gasmp-sep::after { content: ''; flex: 1; height: 1px; background: var(--border, #0f2a1c); }
+
+.gasmp-input {
+  width: 100%; box-sizing: border-box;
+  background: #000; color: var(--text, #eafff5);
+  border: 1px solid var(--border, #0f2a1c); border-radius: 4px;
+  padding: 10px 12px; font-family: 'Share Tech Mono', monospace; font-size: .95rem;
+}
+.gasmp-input:focus { outline: none; border-color: var(--green, #00ff88); box-shadow: 0 0 0 2px rgba(0, 255, 136, .15); }
+.gasmp-codein { text-transform: uppercase; letter-spacing: 3px; text-align: center; }
+
+.gasmp-row { display: flex; gap: 8px; margin-top: 10px; }
+.gasmp-row > * { flex: 1; }
+
+.gasmp-btn {
+  background: transparent; color: var(--green, #00ff88);
+  border: 1px solid var(--green, #00ff88); border-radius: 4px;
+  padding: 9px 12px; margin: 0;
+  font-family: 'Share Tech Mono', monospace; font-size: .74rem; letter-spacing: 1px; text-transform: uppercase;
+  cursor: pointer; transition: .15s; white-space: nowrap;
+}
+.gasmp-btn:hover:not(:disabled) { background: var(--green, #00ff88); color: #000; box-shadow: 0 0 16px rgba(0, 255, 136, .3); }
+.gasmp-btn:disabled { opacity: .4; cursor: default; }
+.gasmp-btn.primary { background: var(--green, #00ff88); color: #000; }
+.gasmp-btn.primary:hover:not(:disabled) { filter: brightness(1.1); }
+.gasmp-btn.ghost { border-color: var(--muted, #4a7a60); color: var(--muted, #4a7a60); }
+.gasmp-btn.ghost:hover:not(:disabled) { background: var(--muted, #4a7a60); color: #000; box-shadow: none; }
+.gasmp-btn.danger { border-color: #e74c3c; color: #e74c3c; }
+.gasmp-btn.danger:hover:not(:disabled) { background: #e74c3c; color: #000; box-shadow: none; }
+.gasmp-btn.wide { width: 100%; }
+
+.gasmp-err {
+  min-height: 0; margin-top: 12px; color: #ff6b5e; font-size: .88rem; line-height: 1.4;
+}
+.gasmp-err:not(:empty) {
+  padding: 8px 10px; border: 1px solid rgba(231, 76, 60, .5); border-radius: 4px; background: rgba(231, 76, 60, .08);
+}
+.gasmp-note { margin-top: 14px; font-size: .78rem; color: var(--muted, #4a7a60); line-height: 1.5; }
+.gasmp-note code { font-family: 'Share Tech Mono', monospace; color: var(--green, #00ff88); }
+
+/* ── Barre de partie en ligne ── */
+.gasmp-bar {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 150;
+  background: rgba(2, 8, 5, .96); backdrop-filter: blur(8px);
+  border-top: 1px solid var(--green, #00ff88);
+  padding: 8px 14px calc(8px + env(safe-area-inset-bottom));
+  font-family: 'Rajdhani', system-ui, sans-serif; color: var(--text, #eafff5);
+  display: flex; flex-direction: column; gap: 6px;
+  box-shadow: 0 -6px 30px rgba(0, 255, 136, .08);
+}
+.gasmp-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; justify-content: center; }
+.gasmp-badge {
+  font-family: 'Share Tech Mono', monospace; font-size: .68rem; letter-spacing: 2px;
+  color: #000; background: var(--green, #00ff88); padding: 2px 8px; border-radius: 3px;
+}
+.gasmp-code {
+  font-family: 'Share Tech Mono', monospace; font-size: .95rem; letter-spacing: 2px;
+  color: var(--green, #00ff88); user-select: all;
+}
+.gasmp-player { display: inline-flex; align-items: center; gap: 6px; font-size: .95rem; }
+.gasmp-tag { font-size: .75rem; color: var(--muted, #4a7a60); }
+.gasmp-vs { color: var(--muted, #4a7a60); font-family: 'Share Tech Mono', monospace; font-size: .7rem; }
+.gasmp-name {
+  width: 130px; background: transparent; color: var(--text, #eafff5);
+  border: 1px dashed var(--border, #0f2a1c); border-radius: 3px; padding: 3px 6px;
+  font-family: inherit; font-size: .95rem; font-weight: 600;
+}
+.gasmp-name:hover { border-color: var(--muted, #4a7a60); }
+.gasmp-name:focus { outline: none; border: 1px solid var(--green, #00ff88); background: #000; }
+.gasmp-dot { width: 9px; height: 9px; border-radius: 50%; background: #555; flex: none; }
+.gasmp-dot.on { background: var(--green, #00ff88); box-shadow: 0 0 6px var(--green, #00ff88); }
+.gasmp-dot.off { background: #e74c3c; }
+.gasmp-dot.wait { background: #f1c40f; animation: gasmp-pulse 1.2s infinite; }
+@keyframes gasmp-pulse { 50% { opacity: .35; } }
+.gasmp-status { font-family: 'Share Tech Mono', monospace; font-size: .8rem; color: var(--green, #00ff88); text-align: center; }
+.gasmp-status.warn { color: #f1c40f; }
+.gasmp-score { font-family: 'Share Tech Mono', monospace; font-size: .72rem; color: var(--muted, #4a7a60); }
+.gasmp-score b { color: var(--green, #00ff88); font-weight: normal; }
+.gasmp-bar .gasmp-btn { padding: 5px 10px; font-size: .68rem; }
+
+/* ── Notifications ── */
+.gasmp-toasts {
+  position: fixed; left: 50%; transform: translateX(-50%); bottom: 170px; z-index: 450;
+  display: flex; flex-direction: column; gap: 6px; align-items: center; pointer-events: none;
+  width: min(92vw, 420px);
+}
+.gasmp-toast {
+  background: #07110d; color: var(--text, #eafff5); border: 1px solid var(--green, #00ff88);
+  border-radius: 6px; padding: 8px 14px; font-family: 'Share Tech Mono', monospace; font-size: .78rem;
+  text-align: center; animation: gasmp-fade .2s ease-out; box-shadow: 0 4px 20px rgba(0, 0, 0, .6);
+}
+.gasmp-toast.err { border-color: #e74c3c; color: #ff8f84; }
+
+@media (max-width: 520px) {
+  .gasmp-name { width: 100px; }
+  body.gasmp-on { padding-bottom: 190px; }
+  .gasmp-toasts { bottom: 205px; }
+}
+
+/* ── Pendant une partie en ligne, on masque les réglages du solo (bot, score local, nouvelle partie…) ── */
+body.gasmp-on .solo-only { display: none !important; }

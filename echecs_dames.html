@@ -1,0 +1,865 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8"/>
+<title>Échecs & Dames – GasGame</title>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Rajdhani:wght@400;600;700&display=swap" rel="stylesheet"/>
+<link rel="stylesheet" href="multiplayer.css">
+<style>
+:root{--green:#00ff88;--dark:#020202;--card:#07110d;--border:#0f2a1c;--text:#eafff5;--muted:#4a7a60;--glow:0 0 20px rgba(0,255,136,.3);--light-sq:#1a2e1f;--dark-sq:#0a1a0f;--sel:#00ff88;--move-dot:rgba(0,255,136,.35);}
+*{box-sizing:border-box;margin:0;padding:0;}
+body{font-family:'Rajdhani',sans-serif;background:#020202;color:var(--text);min-height:100vh;}
+nav{position:sticky;top:0;z-index:100;background:rgba(2,2,2,.92);backdrop-filter:blur(10px);border-bottom:1px solid var(--border);display:flex;align-items:center;padding:0 24px;height:56px;gap:4px;}
+.nav-brand{font-family:'Share Tech Mono',monospace;color:var(--green);font-size:1.1rem;text-decoration:none;margin-right:auto;letter-spacing:2px;}
+.nav-brand span{color:#fff;}
+nav a:not(.nav-brand){color:var(--muted);text-decoration:none;font-size:.8rem;font-weight:600;letter-spacing:1px;padding:5px 10px;border:1px solid transparent;border-radius:4px;transition:.2s;text-transform:uppercase;}
+nav a:not(.nav-brand):hover{color:var(--green);border-color:var(--border);}
+.burger{display:none;background:none;border:none;color:var(--green);font-size:1.4rem;cursor:pointer;}
+@media(max-width:700px){.nav-links{display:none;flex-direction:column;position:absolute;top:56px;left:0;right:0;background:rgba(2,2,2,.97);border-bottom:1px solid var(--border);padding:10px;gap:4px;z-index:99;}.nav-links.open{display:flex;}.burger{display:block;margin-left:auto;}}
+.page-header{text-align:center;padding:28px 20px 12px;}
+.page-header h1{font-family:'Share Tech Mono',monospace;color:var(--green);font-size:1.8rem;letter-spacing:4px;}
+
+/* ── TABS ── */
+.tabs{display:flex;gap:0;border-bottom:1px solid var(--border);max-width:760px;margin:0 auto 0;}
+.tab-btn{background:transparent;border:none;border-bottom:2px solid transparent;color:var(--muted);font-family:'Share Tech Mono',monospace;font-size:.8rem;letter-spacing:2px;padding:12px 24px;cursor:pointer;transition:.2s;text-transform:uppercase;}
+.tab-btn.active{color:var(--green);border-bottom-color:var(--green);}
+
+.wrapper{display:flex;justify-content:center;padding:16px;gap:20px;flex-wrap:wrap;align-items:flex-start;}
+
+/* ── PANEL ── */
+.panel{background:var(--card);border:1px solid var(--border);border-radius:8px;padding:18px;width:190px;flex-shrink:0;}
+.panel h3{font-family:'Share Tech Mono',monospace;color:var(--green);font-size:.7rem;letter-spacing:2px;margin-bottom:10px;text-transform:uppercase;}
+label{color:var(--muted);font-size:.8rem;display:block;margin-bottom:3px;}
+select{width:100%;background:#000;border:1px solid var(--border);color:var(--text);padding:6px 8px;font-family:'Share Tech Mono',monospace;font-size:.75rem;border-radius:3px;margin-bottom:10px;appearance:none;}
+select:focus{outline:none;border-color:var(--green);}
+.btn{display:block;width:100%;background:transparent;border:1px solid var(--green);color:var(--green);font-family:'Share Tech Mono',monospace;font-size:.7rem;letter-spacing:1px;padding:8px;cursor:pointer;text-transform:uppercase;transition:.2s;border-radius:3px;margin-bottom:7px;}
+.btn:hover{background:var(--green);color:#000;box-shadow:var(--glow);}
+.btn.secondary{border-color:var(--muted);color:var(--muted);}
+.btn.secondary:hover{background:var(--muted);color:#000;box-shadow:none;}
+.score-box{background:#000;border:1px solid var(--border);border-radius:3px;padding:9px;font-family:'Share Tech Mono',monospace;font-size:.7rem;color:var(--muted);line-height:2;}
+.score-box .v{color:var(--green);}
+#status-chess,#status-checkers{font-family:'Share Tech Mono',monospace;font-size:.78rem;color:var(--green);letter-spacing:1px;text-align:center;padding:6px 0;min-height:22px;}
+
+/* ── BOARD ── */
+.board-wrap{position:relative;}
+.chess-board,.checkers-board{
+  display:grid;grid-template-columns:repeat(8,56px);grid-template-rows:repeat(8,56px);
+  border:1px solid var(--green);border-radius:3px;
+}
+.sq{
+  width:56px;height:56px;display:flex;align-items:center;justify-content:center;
+  position:relative;cursor:pointer;font-size:1.9rem;user-select:none;transition:background .1s;
+}
+.sq.light{background:var(--light-sq);}
+.sq.dark{background:var(--dark-sq);}
+.sq.selected{background:rgba(0,255,136,.25) !important;}
+.sq.movable::after{content:'';position:absolute;width:22px;height:22px;border-radius:50%;background:var(--move-dot);pointer-events:none;}
+.sq.capturable{background:rgba(231,76,60,.25) !important;}
+.sq.check-sq{background:rgba(231,76,60,.4) !important;}
+.sq.last-move{background:rgba(0,255,136,.12);}
+
+/* coord labels */
+.coord-col,.coord-row{font-family:'Share Tech Mono',monospace;font-size:.55rem;color:var(--muted);position:absolute;}
+.coord-row{bottom:2px;right:3px;}
+.coord-col{top:2px;left:3px;}
+
+/* promotion dialog */
+.promo-dialog{
+  display:none;position:fixed;inset:0;background:rgba(0,0,0,.8);z-index:300;
+  justify-content:center;align-items:center;
+}
+.promo-dialog.show{display:flex;}
+.promo-box{background:var(--card);border:2px solid var(--green);border-radius:8px;padding:24px;text-align:center;}
+.promo-box h3{font-family:'Share Tech Mono',monospace;color:var(--green);font-size:.8rem;letter-spacing:2px;margin-bottom:14px;}
+.promo-choices{display:flex;gap:12px;justify-content:center;}
+.promo-piece{font-size:2.2rem;cursor:pointer;padding:8px 12px;border:1px solid var(--border);border-radius:4px;transition:.2s;}
+.promo-piece:hover{border-color:var(--green);background:rgba(0,255,136,.1);}
+
+/* checkers pieces */
+.ck-piece{
+  width:42px;height:42px;border-radius:50%;
+  display:flex;align-items:center;justify-content:center;
+  font-size:1rem;border:3px solid rgba(0,0,0,.3);
+  transition:.15s;font-family:'Share Tech Mono',monospace;color:#000;font-weight:bold;
+}
+.ck-white{background:radial-gradient(circle at 35% 35%,#e0e0e0,#888);}
+.ck-black{background:radial-gradient(circle at 35% 35%,#555,#111);color:#fff;}
+.ck-king::after{content:'♛';font-size:.85rem;}
+
+@media(max-width:520px){
+  .chess-board,.checkers-board{grid-template-columns:repeat(8,42px);grid-template-rows:repeat(8,42px);}
+  .sq{width:42px;height:42px;font-size:1.4rem;}
+  .ck-piece{width:32px;height:32px;}
+}
+</style>
+
+</head>
+<body>
+
+<nav>
+  <a class="nav-brand" href="index.html">GAS<span>GAME</span></a>
+  <button class="burger" onclick="document.getElementById('nl').classList.toggle('open')">☰</button>
+  <div class="nav-links" id="nl">
+    <a href="morpion.html">Morpion</a>
+    <a href="mastermind.html">Mastermind</a>
+    <a href="puissance4.html">Puissance 4</a>
+    <a href="pendu.html">Pendu</a>
+    <a href="echecs_dames.html" style="color:var(--green)">Échecs & Dames</a>
+  </div>
+</nav>
+
+<div class="page-header"><h1>ÉCHECS & DAMES</h1></div>
+
+<div class="tabs">
+  <button class="tab-btn active" data-tab="chess" onclick="showTab('chess')">♟ Échecs</button>
+  <button class="tab-btn" data-tab="checkers" onclick="showTab('checkers')">⬤ Dames</button>
+</div>
+
+<!-- ═══════════ ÉCHECS ═══════════ -->
+<div id="tab-chess">
+<div class="wrapper">
+  <div class="panel solo-only">
+    <h3>// Échecs</h3>
+    <label for="chess-mode">Mode</label>
+    <select id="chess-mode" onchange="initChess()"><option value="bot">Vs Bot</option><option value="pvp">2 Joueurs</option><option value="online">🌐 En ligne</option></select>
+    <label for="chess-diff">Difficulté</label>
+    <select id="chess-diff" onchange="initChess()"><option value="easy">Facile</option><option value="normal" selected>Moyen</option><option value="hard">Difficile</option></select>
+    <label for="chess-color">Jouer en</label>
+    <select id="chess-color"><option value="white">Blanc</option><option value="black">Noir</option></select>
+    <button class="btn" onclick="initChess()">Nouvelle partie</button>
+    <button class="btn secondary" onclick="resetChessScore()">Reset score</button>
+    <h3 style="margin-top:12px;">// Score</h3>
+    <div class="score-box">
+      Blanc : <span class="v" id="csw">0</span><br>
+      Noir : <span class="v" id="csb">0</span><br>
+      Nuls : <span class="v" id="csd">0</span>
+    </div>
+  </div>
+  <div>
+    <div id="status-chess">Blancs jouent</div>
+    <div id="chess-board" class="chess-board board-wrap" style="display:grid;"></div>
+    <div id="captured-black" style="min-height:22px;font-size:1.1rem;padding:4px 0;color:#888;"></div>
+    <div id="captured-white" style="min-height:22px;font-size:1.1rem;padding:4px 0;color:#ccc;"></div>
+  </div>
+</div>
+</div>
+
+<!-- ═══════════ DAMES ═══════════ -->
+<div id="tab-checkers" style="display:none;">
+<div class="wrapper">
+  <div class="panel solo-only">
+    <h3>// Dames</h3>
+    <label for="ck-mode">Mode</label>
+    <select id="ck-mode" onchange="initCheckers()"><option value="bot">Vs Bot</option><option value="pvp">2 Joueurs</option><option value="online">🌐 En ligne</option></select>
+    <label for="ck-diff">Difficulté</label>
+    <select id="ck-diff" onchange="initCheckers()"><option value="easy">Facile</option><option value="normal" selected>Moyen</option><option value="hard">Difficile</option></select>
+    <button class="btn" onclick="initCheckers()">Nouvelle partie</button>
+    <button class="btn secondary" onclick="resetCkScore()">Reset score</button>
+    <h3 style="margin-top:12px;">// Score</h3>
+    <div class="score-box">
+      Blanc (J1) : <span class="v" id="ckw">0</span><br>
+      Noir (J2/Bot) : <span class="v" id="ckb">0</span><br>
+      Nuls : <span class="v" id="ckd">0</span>
+    </div>
+  </div>
+  <div>
+    <div id="status-checkers">Blancs jouent</div>
+    <div id="ck-board" class="checkers-board board-wrap" style="display:grid;"></div>
+  </div>
+</div>
+</div>
+
+<!-- Choix de la pièce de promotion -->
+<div class="promo-dialog" id="promo-dialog">
+  <div class="promo-box">
+    <h3>PROMOTION — Choisir la pièce</h3>
+    <div class="promo-choices" id="promo-choices"></div>
+  </div>
+</div>
+
+<script src="firebase-config.js"></script>
+<script src="multiplayer.js"></script>
+<script>
+/* =====================================================================
+   MOTEUR D'ÉCHECS  (aucune dépendance au DOM : utilisé par le solo, le bot ET le mode en ligne)
+   Plateau = tableau de 64 cases (index 0 = a8 … 63 = h1). Majuscule = blanc, minuscule = noir.
+   ===================================================================== */
+const PIECES={P:'♙',R:'♖',N:'♘',B:'♗',Q:'♕',K:'♔',p:'♟',r:'♜',n:'♞',b:'♝',q:'♛',k:'♚'};
+const PIECE_VALUES={P:100,N:320,B:330,R:500,Q:900,K:20000};
+const PAWN_TABLE=[0,0,0,0,0,0,0,0,50,50,50,50,50,50,50,50,10,10,20,30,30,20,10,10,5,5,10,25,25,10,5,5,0,0,0,20,20,0,0,0,5,-5,-10,0,0,-10,-5,5,5,10,10,-20,-20,10,10,5,0,0,0,0,0,0,0,0];
+const KNIGHT_TABLE=[-50,-40,-30,-30,-30,-30,-40,-50,-40,-20,0,0,0,0,-20,-40,-30,0,10,15,15,10,0,-30,-30,5,15,20,20,15,5,-30,-30,0,15,20,20,15,0,-30,-30,5,10,15,15,10,5,-30,-40,-20,0,5,5,0,-20,-40,-50,-40,-30,-30,-30,-30,-40,-50];
+const BISHOP_TABLE=[-20,-10,-10,-10,-10,-10,-10,-20,-10,0,0,0,0,0,0,-10,-10,0,5,10,10,5,0,-10,-10,5,5,10,10,5,5,-10,-10,0,10,10,10,10,0,-10,-10,10,10,10,10,10,10,-10,-10,5,0,0,0,0,5,-10,-20,-10,-10,-10,-10,-10,-10,-20];
+const ROOK_TABLE=[0,0,0,0,0,0,0,0,5,10,10,10,10,10,10,5,-5,0,0,0,0,0,0,-5,-5,0,0,0,0,0,0,-5,-5,0,0,0,0,0,0,-5,-5,0,0,0,0,0,0,-5,-5,0,0,0,0,0,0,-5,0,0,0,5,5,0,0,0];
+const QUEEN_TABLE=[-20,-10,-10,-5,-5,-10,-10,-20,-10,0,0,0,0,0,0,-10,-10,0,5,5,5,5,0,-10,-5,0,5,5,5,5,0,-5,0,0,5,5,5,5,0,-5,-10,5,5,5,5,5,0,-10,-10,0,5,0,0,0,0,-10,-20,-10,-10,-5,-5,-10,-10,-20];
+const KING_TABLE=[-30,-40,-40,-50,-50,-40,-40,-30,-30,-40,-40,-50,-50,-40,-40,-30,-30,-40,-40,-50,-50,-40,-40,-30,-30,-40,-40,-50,-50,-40,-40,-30,-20,-30,-30,-40,-40,-30,-30,-20,-10,-20,-20,-20,-20,-20,-20,-10,20,20,0,0,0,0,20,20,20,30,10,0,0,10,30,20];
+const KNIGHT_D=[[-2,-1],[-2,1],[-1,-2],[-1,2],[1,-2],[1,2],[2,-1],[2,1]];
+const KING_D=[[-1,-1],[-1,0],[-1,1],[0,-1],[0,1],[1,-1],[1,0],[1,1]];
+const ROOK_D=[[-1,0],[1,0],[0,-1],[0,1]];
+const BISHOP_D=[[-1,-1],[-1,1],[1,-1],[1,1]];
+
+function idx(r,c){return r*8+c;}
+function row(i){return i>>3;}
+function col(i){return i&7;}
+function isWhite(p){return !!p&&p===p.toUpperCase();}
+function sameColor(a,b){return !!a&&!!b&&isWhite(a)===isWhite(b);}
+function pColor(p){return p?(isWhite(p)?'white':'black'):null;}
+function otherColor(c){return c==='white'?'black':'white';}
+
+function newChessBoard(){
+  const b=Array(64).fill(null),back='rnbqkbnr';
+  for(let c=0;c<8;c++){b[c]=back[c];b[56+c]=back[c].toUpperCase();b[8+c]='p';b[48+c]='P';}
+  return b;
+}
+
+/* La case sq est-elle attaquée par l'adversaire de "color" ?  (on part de la case et on "regarde" autour) */
+function isSquareAttacked(b,sq,color){
+  const white=color==='white'; // "color" = camp qui défend ; l'attaquant est l'autre camp
+  const r=row(sq),c=col(sq);
+  const pr=white?r-1:r+1,pawn=white?'p':'P';                       // un pion noir attaque vers le bas, un pion blanc vers le haut
+  for(const dc of[-1,1]){const cc=c+dc;if(pr>=0&&pr<8&&cc>=0&&cc<8&&b[idx(pr,cc)]===pawn)return true;}
+  const knight=white?'n':'N',king=white?'k':'K',rook=white?'r':'R',bishop=white?'b':'B',queen=white?'q':'Q';
+  for(const[dr,dc]of KNIGHT_D){const r2=r+dr,c2=c+dc;if(r2>=0&&r2<8&&c2>=0&&c2<8&&b[idx(r2,c2)]===knight)return true;}
+  for(const[dr,dc]of KING_D){const r2=r+dr,c2=c+dc;if(r2>=0&&r2<8&&c2>=0&&c2<8&&b[idx(r2,c2)]===king)return true;}
+  for(const[dr,dc]of ROOK_D){let r2=r+dr,c2=c+dc;while(r2>=0&&r2<8&&c2>=0&&c2<8){const p=b[idx(r2,c2)];if(p){if(p===rook||p===queen)return true;break;}r2+=dr;c2+=dc;}}
+  for(const[dr,dc]of BISHOP_D){let r2=r+dr,c2=c+dc;while(r2>=0&&r2<8&&c2>=0&&c2<8){const p=b[idx(r2,c2)];if(p){if(p===bishop||p===queen)return true;break;}r2+=dr;c2+=dc;}}
+  return false;
+}
+function isInCheck(b,color){
+  const ki=b.indexOf(color==='white'?'K':'k');
+  return ki!==-1&&isSquareAttacked(b,ki,color);
+}
+
+/* Coups "pseudo-légaux" d'une pièce (sans vérifier que son roi reste en sécurité) */
+function getPseudoMoves(b,from,castle,ep){
+  const piece=b[from];if(!piece)return[];
+  const color=pColor(piece),type=piece.toUpperCase(),moves=[];
+  const r=row(from),c=col(from);
+  const slide=ds=>{for(const[dr,dc]of ds){let r2=r+dr,c2=c+dc;while(r2>=0&&r2<8&&c2>=0&&c2<8){const ti=idx(r2,c2);if(!b[ti])moves.push({from,to:ti});else{if(!sameColor(piece,b[ti]))moves.push({from,to:ti});break;}r2+=dr;c2+=dc;}}};
+  const jump=ds=>{for(const[dr,dc]of ds){const r2=r+dr,c2=c+dc;if(r2>=0&&r2<8&&c2>=0&&c2<8){const ti=idx(r2,c2);if(!b[ti]||!sameColor(piece,b[ti]))moves.push({from,to:ti});}}};
+  if(type==='R')slide(ROOK_D);
+  else if(type==='B')slide(BISHOP_D);
+  else if(type==='Q'){slide(ROOK_D);slide(BISHOP_D);}
+  else if(type==='N')jump(KNIGHT_D);
+  else if(type==='K'){
+    jump(KING_D);
+    if(color==='white'&&castle.wK&&from===60){
+      if(castle.wKR&&b[63]==='R'&&!b[61]&&!b[62])moves.push({from,to:62,castle:'wK'});
+      if(castle.wQR&&b[56]==='R'&&!b[57]&&!b[58]&&!b[59])moves.push({from,to:58,castle:'wQ'});
+    }
+    if(color==='black'&&castle.bK&&from===4){
+      if(castle.bKR&&b[7]==='r'&&!b[5]&&!b[6])moves.push({from,to:6,castle:'bK'});
+      if(castle.bQR&&b[0]==='r'&&!b[1]&&!b[2]&&!b[3])moves.push({from,to:2,castle:'bQ'});
+    }
+  }
+  else if(type==='P'){
+    const dir=color==='white'?-1:1,startRow=color==='white'?6:1,promoRow=color==='white'?0:7;
+    const push=(to,extra)=>{
+      if(row(to)===promoRow)['Q','R','B','N'].forEach(p=>moves.push(Object.assign({from,to,promo:color==='white'?p:p.toLowerCase()},extra)));
+      else moves.push(Object.assign({from,to},extra));
+    };
+    if(r+dir>=0&&r+dir<8&&!b[idx(r+dir,c)]){
+      push(idx(r+dir,c));
+      if(r===startRow&&!b[idx(r+2*dir,c)])moves.push({from,to:idx(r+2*dir,c)});
+    }
+    for(const dc of[-1,1]){
+      const cc=c+dc;if(cc<0||cc>7||r+dir<0||r+dir>7)continue;
+      const ti=idx(r+dir,cc);
+      if(b[ti]&&!sameColor(piece,b[ti]))push(ti);
+      else if(!b[ti]&&ep===ti){const cap=b[idx(r,cc)];if(cap&&cap.toUpperCase()==='P'&&!sameColor(piece,cap))moves.push({from,to:ti,enPassantCap:idx(r,cc)});}
+    }
+  }
+  return moves;
+}
+
+/* UNIQUE fonction qui joue un coup sur un plateau (solo, bot et en ligne l'utilisent toutes).
+   Met à jour les droits de roque dans "castle" et renvoie la case de prise en passant (ou null). */
+function applyMoveOnBoard(b,mv,castle){
+  const piece=b[mv.from];
+  b[mv.to]=mv.promo||piece;b[mv.from]=null;                       // promotion : la nouvelle pièce prend la place du pion
+  if(mv.enPassantCap!==undefined)b[mv.enPassantCap]=null;
+  if(mv.castle==='wK'){b[63]=null;b[61]='R';}
+  if(mv.castle==='wQ'){b[56]=null;b[59]='R';}
+  if(mv.castle==='bK'){b[7]=null;b[5]='r';}
+  if(mv.castle==='bQ'){b[0]=null;b[3]='r';}
+  if(piece==='K'){castle.wK=castle.wQR=castle.wKR=false;}
+  if(piece==='k'){castle.bK=castle.bQR=castle.bKR=false;}
+  if(mv.from===56||mv.to===56)castle.wQR=false;                    // une tour qui bouge ou qui est prise fait perdre le roque
+  if(mv.from===63||mv.to===63)castle.wKR=false;
+  if(mv.from===0||mv.to===0)castle.bQR=false;
+  if(mv.from===7||mv.to===7)castle.bKR=false;
+  return((piece==='P'||piece==='p')&&Math.abs(mv.from-mv.to)===16)?(mv.from+mv.to)/2:null;
+}
+
+function getLegalMoves(b,from,color,castle,ep){
+  const out=[];
+  for(const mv of getPseudoMoves(b,from,castle,ep)){
+    if(mv.castle){                                                  // on ne roque ni depuis, ni à travers une case attaquée
+      const king=color==='white'?60:4,mid=mv.castle.endsWith('K')?king+1:king-1;
+      if(isSquareAttacked(b,king,color)||isSquareAttacked(b,mid,color))continue;
+    }
+    const nb=b.slice();applyMoveOnBoard(nb,mv,Object.assign({},castle));
+    if(!isInCheck(nb,color))out.push(mv);
+  }
+  return out;
+}
+function getAllMoves(b,color,castle,ep){
+  const moves=[];
+  for(let i=0;i<64;i++)if(b[i]&&pColor(b[i])===color)moves.push(...getLegalMoves(b,i,color,castle,ep));
+  return moves;
+}
+
+function insufficientMaterial(b){
+  const rest=b.filter(p=>p&&p.toUpperCase()!=='K');
+  return rest.length===0||(rest.length===1&&/^[nb]$/i.test(rest[0]));   // roi seul, ou roi + un seul cavalier/fou
+}
+/* État de la partie, du point de vue du camp "turn" qui doit jouer */
+function chessOutcome(b,turn,castle,ep,half){
+  if(!getAllMoves(b,turn,castle,ep).length)return isInCheck(b,turn)?{mate:true}:{draw:'PAT'};
+  if(insufficientMaterial(b))return{draw:'matériel insuffisant'};
+  if(half>=100)return{draw:'règle des 50 coups'};
+  return null;
+}
+
+/* ── IA : minimax + élagage alpha-bêta ── */
+function moveScore(b,m){
+  let s=0;
+  if(b[m.to])s+=10*PIECE_VALUES[b[m.to].toUpperCase()]-PIECE_VALUES[b[m.from].toUpperCase()]/10;
+  if(m.promo)s+=800;
+  return s;
+}
+function orderMoves(b,moves){return moves.sort((x,y)=>moveScore(b,y)-moveScore(b,x));}   // on teste d'abord les prises : l'élagage coupe bien plus
+
+function evalChess(b){
+  let score=0;
+  for(let i=0;i<64;i++){
+    const p=b[i];if(!p)continue;
+    const white=isWhite(p),type=p.toUpperCase(),j=white?i:63-i;
+    const pos=type==='P'?PAWN_TABLE[j]:type==='N'?KNIGHT_TABLE[j]:type==='B'?BISHOP_TABLE[j]:type==='R'?ROOK_TABLE[j]:type==='Q'?QUEEN_TABLE[j]:KING_TABLE[j];
+    score+=(white?1:-1)*(PIECE_VALUES[type]+pos);
+  }
+  return score;
+}
+function cMinimax(b,depth,color,alpha,beta,castle,ep){
+  const moves=getAllMoves(b,color,castle,ep);
+  if(!moves.length)return isInCheck(b,color)?(color==='white'?-(99999+depth):(99999+depth)):0;   // mat (le plus rapide est préféré) ou pat
+  if(depth===0)return evalChess(b);
+  orderMoves(b,moves);
+  let best=color==='white'?-Infinity:Infinity;
+  for(const mv of moves){
+    const nb=b.slice(),nc=Object.assign({},castle),nep=applyMoveOnBoard(nb,mv,nc);
+    const sc=cMinimax(nb,depth-1,otherColor(color),alpha,beta,nc,nep);
+    if(color==='white'){best=Math.max(best,sc);alpha=Math.max(alpha,best);}
+    else{best=Math.min(best,sc);beta=Math.min(beta,best);}
+    if(beta<=alpha)break;
+  }
+  return best;
+}
+function cBestMove(b,color,depth,castle,ep){
+  const moves=orderMoves(b,getAllMoves(b,color,castle,ep));
+  if(!moves.length)return null;
+  let best=color==='white'?-Infinity:Infinity,list=[];
+  for(const mv of moves){
+    const nb=b.slice(),nc=Object.assign({},castle),nep=applyMoveOnBoard(nb,mv,nc);
+    const sc=cMinimax(nb,depth-1,otherColor(color),-Infinity,Infinity,nc,nep);
+    if(sc===best)list.push(mv);
+    else if(color==='white'?sc>best:sc<best){best=sc;list=[mv];}
+  }
+  return list[Math.floor(Math.random()*list.length)];               // à égalité on varie les parties
+}
+
+/* =====================================================================
+   MOTEUR DE DAMES  (plateau 8×8 de cases null ou {color,king})
+   Les pions avancent et prennent vers l'avant ; les dames (pions arrivés au bout) vont dans les 4 diagonales, d'une case.
+   La prise est obligatoire ; on enchaîne les prises tant que c'est possible.
+   ===================================================================== */
+function newCkBoard(){
+  const b=Array.from({length:8},()=>Array(8).fill(null));
+  for(let r=0;r<3;r++)for(let c=0;c<8;c++)if((r+c)%2===1)b[r][c]={color:'black',king:false};
+  for(let r=5;r<8;r++)for(let c=0;c<8;c++)if((r+c)%2===1)b[r][c]={color:'white',king:false};
+  return b;
+}
+function ckDirs(piece,color){return piece.king?[[-1,-1],[-1,1],[1,-1],[1,1]]:color==='white'?[[-1,-1],[-1,1]]:[[1,-1],[1,1]];}
+function getCkSimpleMoves(b,r,c,color){
+  const piece=b[r][c];if(!piece)return[];
+  return ckDirs(piece,color).filter(([dr,dc])=>{const nr=r+dr,nc=c+dc;return nr>=0&&nr<8&&nc>=0&&nc<8&&!b[nr][nc];})
+    .map(([dr,dc])=>({fr:r,fc:c,tr:r+dr,tc:c+dc,captures:[]}));
+}
+function getCkCaptures(b,r,c,color){
+  const piece=b[r][c];if(!piece)return[];
+  const moves=[];
+  for(const[dr,dc]of ckDirs(piece,color)){
+    const mr=r+dr,mc=c+dc,lr=r+2*dr,lc=c+2*dc;
+    if(lr<0||lr>=8||lc<0||lc>=8)continue;
+    if(b[mr][mc]&&b[mr][mc].color!==color&&!b[lr][lc])moves.push({fr:r,fc:c,tr:lr,tc:lc,captures:[[mr,mc]]});
+  }
+  return moves;
+}
+function hasMandatoryCapture(b,color){
+  for(let r=0;r<8;r++)for(let c=0;c<8;c++)if(b[r][c]&&b[r][c].color===color&&getCkCaptures(b,r,c,color).length)return true;
+  return false;
+}
+function getCkMovesFrom(b,r,c,color,mustCapture){
+  if(mustCapture&&(mustCapture[0]!==r||mustCapture[1]!==c))return[];
+  return hasMandatoryCapture(b,color)?getCkCaptures(b,r,c,color):getCkSimpleMoves(b,r,c,color);
+}
+function getAllCkMoves(b,color){
+  const cap=[],simple=[];
+  for(let r=0;r<8;r++)for(let c=0;c<8;c++){
+    if(!b[r][c]||b[r][c].color!==color)continue;
+    cap.push(...getCkCaptures(b,r,c,color));simple.push(...getCkSimpleMoves(b,r,c,color));
+  }
+  return cap.length?cap:simple;
+}
+function deepCopyBoard(b){return b.map(r=>r.map(c=>c?Object.assign({},c):null));}
+function applyCkMoveOnBoard(b,mv){
+  const piece=b[mv.fr][mv.fc];
+  b[mv.tr][mv.tc]=Object.assign({},piece);b[mv.fr][mv.fc]=null;
+  mv.captures.forEach(([cr,cc])=>{b[cr][cc]=null;});
+  if(piece.color==='white'&&mv.tr===0)b[mv.tr][mv.tc].king=true;
+  if(piece.color==='black'&&mv.tr===7)b[mv.tr][mv.tc].king=true;
+}
+function evalCheckers(b){
+  let score=0;
+  for(let r=0;r<8;r++)for(let c=0;c<8;c++){
+    const p=b[r][c];if(!p)continue;
+    const sign=p.color==='black'?1:-1;
+    score+=sign*(p.king?3:1);
+    if(!p.king)score+=sign*(p.color==='black'?r:7-r)*0.1;
+  }
+  return score;
+}
+function ckMinimax(b,color,depth,alpha,beta){
+  const moves=getAllCkMoves(b,color);
+  if(!moves.length)return color==='black'?-1000-depth:1000+depth;    // celui qui ne peut plus jouer a perdu
+  if(depth===0)return evalCheckers(b);
+  let best=color==='black'?-Infinity:Infinity;
+  for(const mv of moves){
+    const nb=deepCopyBoard(b);applyCkMoveOnBoard(nb,mv);
+    const sc=ckMinimax(nb,color==='black'?'white':'black',depth-1,alpha,beta);
+    if(color==='black'){best=Math.max(best,sc);alpha=Math.max(alpha,best);}
+    else{best=Math.min(best,sc);beta=Math.min(beta,best);}
+    if(beta<=alpha)break;
+  }
+  return best;
+}
+function ckBestMove(b,depth){
+  const moves=getAllCkMoves(b,'black');
+  if(!moves.length)return null;
+  let best=-Infinity,list=[];
+  for(const mv of moves){
+    const nb=deepCopyBoard(b);applyCkMoveOnBoard(nb,mv);
+    const sc=ckMinimax(nb,'white',depth-1,-Infinity,Infinity);
+    if(sc===best)list.push(mv);else if(sc>best){best=sc;list=[mv];}
+  }
+  return list[Math.floor(Math.random()*list.length)];
+}
+
+/* Un coup EN LIGNE de dames = tout le trajet d'une pièce, ex. "40.26.12" (cases numérotées ligne*8+colonne).
+   Renvoie la liste des "sauts" si le trajet est légal, sinon null. */
+function ckParsePath(b,color,s){
+  if(typeof s!=='string'||!/^\d{1,2}(\.\d{1,2}){1,19}$/.test(s))return null;
+  const sq=s.split('.').map(Number);
+  if(sq.some(n=>n>63))return null;
+  const sim=deepCopyBoard(b);
+  let r=sq[0]>>3,c=sq[0]&7;
+  if(!sim[r][c]||sim[r][c].color!==color)return null;
+  const mustCap=hasMandatoryCapture(sim,color),hops=[];
+  for(let k=1;k<sq.length;k++){
+    const tr=sq[k]>>3,tc=sq[k]&7;
+    const cands=(k===1&&!mustCap)?getCkSimpleMoves(sim,r,c,color):getCkCaptures(sim,r,c,color);
+    const mv=cands.find(m=>m.tr===tr&&m.tc===tc);
+    if(!mv)return null;
+    applyCkMoveOnBoard(sim,mv);hops.push(mv);
+    if(!mv.captures.length){if(k!==sq.length-1)return null;return hops;}   // un simple pas termine le coup
+    r=tr;c=tc;
+  }
+  if(getCkCaptures(sim,r,c,color).length)return null;                      // il faut enchaîner toutes les prises possibles
+  return hops;
+}
+
+/*@@UI@@*/
+/* =====================================================================
+   INTERFACE (onglets, plateaux, clics) + MODE EN LIGNE
+   ===================================================================== */
+const $=id=>document.getElementById(id);
+let prevChessMode='bot',prevCkMode='bot';          // dernier mode "solo" choisi : on y revient si on annule / quitte le salon
+
+function switchTab(name){
+  $('tab-chess').style.display=name==='chess'?'block':'none';
+  $('tab-checkers').style.display=name==='checkers'?'block':'none';
+  document.querySelectorAll('.tab-btn').forEach(b=>b.classList.toggle('active',b.dataset.tab===name));
+}
+function resetModes(){
+  if($('chess-mode').value==='online')$('chess-mode').value=prevChessMode;
+  if($('ck-mode').value==='online')$('ck-mode').value=prevCkMode;
+}
+function showTab(name){
+  if(GasMP.active()){GasMP.toast('Quitte d’abord la partie en ligne pour changer de jeu.','err');return;}
+  switchTab(name);
+}
+
+/* ───────────────────────── ÉCHECS : état ───────────────────────── */
+let cBoard=[],cTurn='white',cSelected=null,cMoves=[],cEnPassant=null,cHalf=0;
+let cCastle={wK:true,wQR:true,wKR:true,bK:true,bQR:true,bKR:true};
+let cLastFrom=-1,cLastTo=-1,cGameOver=false,cCapW=[],cCapB=[];
+let cScore={w:0,b:0,d:0};
+let cBotThinking=false,cPromoOpen=false,cEpoch=0;
+
+function loadCScore(){try{const s=localStorage.getItem('chess_score');if(s)cScore=JSON.parse(s);}catch(e){}}
+function saveCScore(){try{localStorage.setItem('chess_score',JSON.stringify(cScore));}catch(e){}}
+function updateCScoreUI(){$('csw').textContent=cScore.w;$('csb').textContent=cScore.b;$('csd').textContent=cScore.d;}
+function resetChessScore(){cScore={w:0,b:0,d:0};saveCScore();updateCScoreUI();}
+
+function chessReset(){
+  cEpoch++;
+  cBoard=newChessBoard();cTurn='white';cSelected=null;cMoves=[];cEnPassant=null;cHalf=0;
+  cCastle={wK:true,wQR:true,wKR:true,bK:true,bQR:true,bKR:true};
+  cLastFrom=-1;cLastTo=-1;cGameOver=false;cBotThinking=false;cPromoOpen=false;cCapW=[];cCapB=[];
+  $('promo-dialog').classList.remove('show');
+  renderChess();
+  $('status-chess').textContent='Blancs jouent';
+}
+function initChess(){
+  const mode=$('chess-mode').value;
+  if(mode!=='online')prevChessMode=mode;
+  else{if(!GasMP.active())GasMP.open('chess');return;}      // "En ligne" : fenêtre de salon
+  chessReset();
+  if(mode==='bot'&&$('chess-color').value==='black')botThinkChess(400);   // le joueur a choisi les Noirs : le bot ouvre
+}
+
+/* Le camp affiché en bas de l'échiquier */
+function chessViewColor(){
+  if(GasMP.active())return GasMP.seat()===2?'black':'white';
+  return $('chess-mode').value==='bot'?$('chess-color').value:'white';
+}
+
+function renderChess(){
+  const bd=$('chess-board');bd.innerHTML='';
+  const flip=chessViewColor()==='black';
+  const checked=[isInCheck(cBoard,'white')?cBoard.indexOf('K'):-1,isInCheck(cBoard,'black')?cBoard.indexOf('k'):-1];
+  for(let r=0;r<8;r++)for(let c=0;c<8;c++){
+    const dr=flip?7-r:r,dc=flip?7-c:c,i=idx(dr,dc);
+    const sq=document.createElement('div');
+    sq.className='sq '+((dr+dc)%2===0?'light':'dark');
+    if(i===cLastFrom||i===cLastTo)sq.classList.add('last-move');
+    if(i===cSelected)sq.classList.add('selected');
+    if(cMoves.some(m=>m.to===i))sq.classList.add(cBoard[i]?'capturable':'movable');
+    if(checked.includes(i))sq.classList.add('check-sq');
+    if(cBoard[i])sq.textContent=PIECES[cBoard[i]];
+    if(dc===(flip?7:0)){const l=document.createElement('span');l.className='coord-row';l.textContent=8-dr;sq.appendChild(l);}
+    if(dr===(flip?0:7)){const l=document.createElement('span');l.className='coord-col';l.textContent='abcdefgh'[dc];sq.appendChild(l);}
+    sq.onclick=()=>cClick(i);
+    bd.appendChild(sq);
+  }
+  $('captured-white').textContent='Capturées(N): '+cCapB.map(p=>PIECES[p]).join('');
+  $('captured-black').textContent='Capturées(B): '+cCapW.map(p=>PIECES[p]).join('');
+}
+
+/* Joue un coup sur l'état global (solo ET en ligne passent par ici) */
+function chessStep(mv){
+  const piece=cBoard[mv.from];
+  const captured=cBoard[mv.to]||(mv.enPassantCap!==undefined?cBoard[mv.enPassantCap]:null);
+  if(captured)(isWhite(captured)?cCapW:cCapB).push(captured);
+  cEnPassant=applyMoveOnBoard(cBoard,mv,cCastle);
+  cHalf=(piece.toUpperCase()==='P'||captured)?0:cHalf+1;
+  cLastFrom=mv.from;cLastTo=mv.to;cSelected=null;cMoves=[];
+  cTurn=otherColor(cTurn);
+}
+
+function askPromotion(color){
+  return new Promise(resolve=>{
+    cPromoOpen=true;
+    const choices=$('promo-choices');choices.innerHTML='';
+    (color==='white'?['Q','R','B','N']:['q','r','b','n']).forEach(p=>{
+      const btn=document.createElement('div');btn.className='promo-piece';btn.textContent=PIECES[p];
+      btn.onclick=()=>{$('promo-dialog').classList.remove('show');cPromoOpen=false;resolve(p);};
+      choices.appendChild(btn);
+    });
+    $('promo-dialog').classList.add('show');
+  });
+}
+
+async function cClick(i){
+  if(cGameOver||cBotThinking||cPromoOpen)return;
+  const online=GasMP.active();
+  let mine;                                                      // camp dont on a le droit de jouer les pièces
+  if(online){if(!GasMP.canPlay())return;mine=GasMP.seat()===1?'white':'black';}
+  else{
+    mine=cTurn;
+    if($('chess-mode').value==='bot'&&cTurn!==$('chess-color').value)return;
+  }
+  const piece=cBoard[i];
+  if(cSelected===null){
+    if(piece&&pColor(piece)===mine){cSelected=i;cMoves=getLegalMoves(cBoard,i,mine,cCastle,cEnPassant);renderChess();}
+    return;
+  }
+  const cands=cMoves.filter(m=>m.to===i);
+  if(cands.length){
+    let mv=cands[0];
+    if(cands.length>1&&mv.promo){                                // promotion : le joueur choisit la pièce
+      const chosen=await askPromotion(mine);
+      mv=cands.find(m=>m.promo===chosen)||cands[0];
+    }
+    if(online){
+      cSelected=null;cMoves=[];
+      GasMP.send(mv.promo?{f:mv.from,t:mv.to,p:mv.promo.toUpperCase()}:{f:mv.from,t:mv.to});   // le coup se joue ici quand il est validé
+    }else playChess(mv,false);
+  }else if(piece&&pColor(piece)===mine){cSelected=i;cMoves=getLegalMoves(cBoard,i,mine,cCastle,cEnPassant);renderChess();}
+  else{cSelected=null;cMoves=[];renderChess();}
+}
+
+/* ── solo : jouer un coup, fin de partie, bot ── */
+function playChess(mv,byBot){
+  chessStep(mv);
+  renderChess();
+  checkChessEnd();
+  if(!cGameOver&&$('chess-mode').value==='bot'&&!byBot)botThinkChess(300);
+}
+function checkChessEnd(){
+  const out=chessOutcome(cBoard,cTurn,cCastle,cEnPassant,cHalf);
+  if(!out){
+    $('status-chess').textContent=(isInCheck(cBoard,cTurn)?'⚠ ÉCHEC ! ':'')+(cTurn==='white'?'Blancs jouent':'Noirs jouent');
+    return false;
+  }
+  if(out.mate){
+    const winner=cTurn==='white'?'Noirs':'Blancs';
+    $('status-chess').textContent=`ÉCHEC ET MAT — ${winner} gagnent !`;
+    if(winner==='Blancs')cScore.w++;else cScore.b++;
+  }else{
+    $('status-chess').textContent=`Match nul — ${out.draw}`;
+    cScore.d++;
+  }
+  cGameOver=true;saveCScore();updateCScoreUI();
+  return true;
+}
+function botThinkChess(delay){
+  cBotThinking=true;
+  $('status-chess').textContent='Bot réfléchit…';
+  const epoch=cEpoch;
+  setTimeout(()=>{
+    if(epoch!==cEpoch||GasMP.active())return;                     // partie recommencée entre-temps
+    const diff=$('chess-diff').value;
+    let mv=null;
+    if(diff==='easy'&&Math.random()<0.35){const all=getAllMoves(cBoard,cTurn,cCastle,cEnPassant);mv=all[Math.floor(Math.random()*all.length)]||null;}
+    else mv=cBestMove(cBoard,cTurn,diff==='easy'?1:diff==='normal'?2:3,cCastle,cEnPassant);
+    cBotThinking=false;
+    if(mv)playChess(mv,true);else checkChessEnd();
+  },delay);
+}
+
+/* ── en ligne : retrouver LE coup légal correspondant à ce que l'adversaire a envoyé ── */
+function findChessMove(d,seat){
+  if(!d||!Number.isInteger(d.f)||!Number.isInteger(d.t)||d.f<0||d.f>63||d.t<0||d.t>63)return null;
+  const color=seat===1?'white':'black';
+  if(cGameOver||cTurn!==color)return null;
+  const p=cBoard[d.f];if(!p||pColor(p)!==color)return null;
+  const promo=d.p===undefined?null:String(d.p);
+  return getLegalMoves(cBoard,d.f,color,cCastle,cEnPassant)
+    .find(m=>m.to===d.t&&(m.promo?(promo!==null&&m.promo.toUpperCase()===promo):promo===null))||null;
+}
+
+GasMP.register('chess',{
+  visible:()=>$('tab-chess').style.display!=='none',
+  onEnter(){switchTab('chess');const m=$('chess-mode');if(m.value!=='online')prevChessMode=m.value;m.value='online';},
+  onCancel(){resetModes();},
+  onSessionEnd(){resetModes();initChess();},
+  adapter:{
+    first:1,
+    seatLabels:{1:'Blancs',2:'Noirs'},
+    reset(){chessReset();},
+    isLegal(d,seat){return !!findChessMove(d,seat);},
+    applyMove(d,seat){
+      chessStep(findChessMove(d,seat));
+      renderChess();
+      const out=chessOutcome(cBoard,cTurn,cCastle,cEnPassant,cHalf);
+      return out?{result:{winner:out.mate?seat:0}}:{};
+    },
+    onTurn(seat){
+      const chk=isInCheck(cBoard,cTurn)?'⚠ ÉCHEC ! ':'';
+      $('status-chess').textContent=chk+(seat===GasMP.seat()?'À toi':'Tour de '+GasMP.name(seat))+' ('+(seat===1?'Blancs':'Noirs')+')';
+    },
+    onEnd(r){cGameOver=true;cPromoOpen=false;cSelected=null;cMoves=[];$('promo-dialog').classList.remove('show');renderChess();$('status-chess').textContent=r.text;}
+  }
+});
+
+/* ───────────────────────── DAMES ───────────────────────── */
+let ckBoard=[],ckTurn='white',ckSelected=null,ckMoves=[],ckGameOver=false,ckMustCapture=null,ckQuiet=0;
+let ckPreview=null,ckPath=[],ckEpoch=0;
+let ckScore={w:0,b:0,d:0};
+
+function loadCkScore(){try{const s=localStorage.getItem('ck_score');if(s)ckScore=JSON.parse(s);}catch(e){}}
+function saveCkScore(){try{localStorage.setItem('ck_score',JSON.stringify(ckScore));}catch(e){}}
+function updateCkScoreUI(){$('ckw').textContent=ckScore.w;$('ckb').textContent=ckScore.b;$('ckd').textContent=ckScore.d;}
+function resetCkScore(){ckScore={w:0,b:0,d:0};saveCkScore();updateCkScoreUI();}
+
+function ckReset(){
+  ckEpoch++;
+  ckBoard=newCkBoard();ckTurn='white';ckSelected=null;ckMoves=[];ckGameOver=false;ckMustCapture=null;ckQuiet=0;ckPreview=null;ckPath=[];
+  renderCheckers();
+  $('status-checkers').textContent='Blancs jouent';
+}
+function initCheckers(){
+  const mode=$('ck-mode').value;
+  if(mode!=='online')prevCkMode=mode;
+  else{if(!GasMP.active())GasMP.open('checkers');return;}
+  ckReset();
+}
+
+function renderCheckers(){
+  const bd=$('ck-board');bd.innerHTML='';
+  const base=ckPreview||ckBoard;
+  const flip=GasMP.active()&&GasMP.seat()===2;
+  const moves=ckSelected===null?[]:getCkMovesFrom(base,ckSelected[0],ckSelected[1],ckTurn,ckMustCapture);
+  for(let r=0;r<8;r++)for(let c=0;c<8;c++){
+    const dr=flip?7-r:r,dc=flip?7-c:c;
+    const sq=document.createElement('div');
+    sq.className='sq '+((dr+dc)%2===0?'light':'dark');
+    if(ckSelected&&ckSelected[0]===dr&&ckSelected[1]===dc)sq.classList.add('selected');
+    if(moves.some(m=>m.tr===dr&&m.tc===dc))sq.classList.add('movable');
+    const piece=base[dr][dc];
+    if(piece){
+      const disc=document.createElement('div');
+      disc.className='ck-piece '+(piece.color==='white'?'ck-white':'ck-black')+(piece.king?' ck-king':'');
+      sq.appendChild(disc);
+    }
+    if(dc===(flip?7:0)){const l=document.createElement('span');l.className='coord-row';l.textContent=8-dr;sq.appendChild(l);}
+    if(dr===(flip?0:7)){const l=document.createElement('span');l.className='coord-col';l.textContent='abcdefgh'[dc];sq.appendChild(l);}
+    sq.onclick=()=>ckClick(dr,dc);
+    bd.appendChild(sq);
+  }
+}
+
+/* Fin de partie des dames : plus de coup possible = défaite ; 80 demi-coups sans prise ni coup de pion = nul */
+function ckOutcome(){
+  if(!getAllCkMoves(ckBoard,ckTurn).length)return{lost:ckTurn};
+  if(ckQuiet>=80)return{draw:true};
+  return null;
+}
+function checkCheckersEnd(){
+  const out=ckOutcome();
+  if(!out){$('status-checkers').textContent=ckTurn==='white'?'Blancs jouent':'Noirs jouent';return false;}
+  if(out.draw){$('status-checkers').textContent='Match nul — 40 coups sans prise';ckScore.d++;}
+  else{
+    const winner=out.lost==='white'?'Noirs':'Blancs';
+    $('status-checkers').textContent=`${winner} gagnent !`;
+    if(winner==='Blancs')ckScore.w++;else ckScore.b++;
+  }
+  ckGameOver=true;saveCkScore();updateCkScoreUI();
+  return true;
+}
+
+function ckClick(r,c){
+  if(ckGameOver)return;
+  if(GasMP.active())return ckClickOnline(r,c);
+  if($('ck-mode').value==='bot'&&ckTurn==='black')return;
+  const piece=ckBoard[r][c];
+  if(!ckSelected){
+    if(piece&&piece.color===ckTurn){
+      if(hasMandatoryCapture(ckBoard,ckTurn)&&!getCkCaptures(ckBoard,r,c,ckTurn).length)return;      // prise obligatoire
+      if(!ckMustCapture||(ckMustCapture[0]===r&&ckMustCapture[1]===c)){ckSelected=[r,c];renderCheckers();}
+    }
+    return;
+  }
+  const mv=getCkMovesFrom(ckBoard,ckSelected[0],ckSelected[1],ckTurn,ckMustCapture).find(m=>m.tr===r&&m.tc===c);
+  if(mv){applyCheckersMove(mv,true);return;}
+  if(piece&&piece.color===ckTurn){if(!ckMustCapture||(ckMustCapture[0]===r&&ckMustCapture[1]===c)){ckSelected=[r,c];renderCheckers();}}
+  else{ckSelected=null;renderCheckers();}
+}
+
+/* Un "saut" (ou pas) en solo */
+function applyCheckersMove(mv,playerTurn){
+  const piece=ckBoard[mv.fr][mv.fc];
+  const wasMan=!piece.king;
+  applyCkMoveOnBoard(ckBoard,mv);
+  ckQuiet=(mv.captures.length||wasMan)?0:ckQuiet+1;
+  if(mv.captures.length){
+    const further=getCkCaptures(ckBoard,mv.tr,mv.tc,ckTurn);
+    if(further.length){                                          // rafle : la même pièce doit continuer
+      ckMustCapture=[mv.tr,mv.tc];ckSelected=[mv.tr,mv.tc];
+      renderCheckers();
+      if(!playerTurn){const epoch=ckEpoch;setTimeout(()=>{if(epoch===ckEpoch)applyCheckersMove(further[Math.floor(Math.random()*further.length)],false);},300);}
+      return;
+    }
+  }
+  ckMustCapture=null;ckSelected=null;
+  ckTurn=ckTurn==='white'?'black':'white';
+  renderCheckers();
+  checkCheckersEnd();
+  if(!ckGameOver&&playerTurn&&$('ck-mode').value==='bot'){
+    $('status-checkers').textContent='Bot réfléchit…';
+    const epoch=ckEpoch;
+    setTimeout(()=>{if(epoch===ckEpoch)ckBotPlay();},350);
+  }
+}
+function ckBotPlay(){
+  if(GasMP.active())return;
+  const diff=$('ck-diff').value;
+  let mv;
+  if(diff==='easy'){const ms=getAllCkMoves(ckBoard,'black');mv=ms[Math.floor(Math.random()*ms.length)];}
+  else mv=ckBestMove(ckBoard,diff==='normal'?3:5);
+  if(mv)applyCheckersMove(mv,false);else checkCheckersEnd();
+}
+
+/* ── en ligne : on construit tout le trajet (rafle comprise) sur un plateau "brouillon", puis on envoie d'un coup ── */
+function ckClickOnline(r,c){
+  if(!GasMP.canPlay())return;
+  const color=GasMP.seat()===1?'white':'black';
+  const base=ckPreview||ckBoard,piece=base[r][c];
+  const canStart=()=>piece&&piece.color===color&&(!hasMandatoryCapture(base,color)||getCkCaptures(base,r,c,color).length>0);
+  if(!ckSelected){if(canStart()){ckSelected=[r,c];ckPath=[r*8+c];renderCheckers();}return;}
+  const mv=getCkMovesFrom(base,ckSelected[0],ckSelected[1],color,ckMustCapture).find(m=>m.tr===r&&m.tc===c);
+  if(mv){
+    ckPath.push(r*8+c);
+    if(mv.captures.length){
+      ckPreview=deepCopyBoard(base);applyCkMoveOnBoard(ckPreview,mv);
+      if(getCkCaptures(ckPreview,r,c,color).length){ckMustCapture=[r,c];ckSelected=[r,c];renderCheckers();return;}   // il faut continuer la rafle
+    }
+    const s=ckPath.join('.');
+    ckPreview=null;ckMustCapture=null;ckSelected=null;ckPath=[];
+    GasMP.send({s});                                             // le trajet complet part d'un seul coup
+    return;
+  }
+  if(ckMustCapture)return;                                       // en pleine rafle, on ne change pas de pion
+  if(canStart()){ckSelected=[r,c];ckPath=[r*8+c];renderCheckers();}
+  else{ckSelected=null;ckPath=[];renderCheckers();}
+}
+
+GasMP.register('checkers',{
+  visible:()=>$('tab-checkers').style.display!=='none',
+  onEnter(){switchTab('checkers');const m=$('ck-mode');if(m.value!=='online')prevCkMode=m.value;m.value='online';},
+  onCancel(){resetModes();},
+  onSessionEnd(){resetModes();initCheckers();},
+  adapter:{
+    first:1,
+    seatLabels:{1:'Blancs',2:'Noirs'},
+    reset(){ckReset();},
+    isLegal(d,seat){
+      const color=seat===1?'white':'black';
+      return !ckGameOver&&ckTurn===color&&!!ckParsePath(ckBoard,color,d.s);
+    },
+    applyMove(d,seat){
+      const color=seat===1?'white':'black';
+      const hops=ckParsePath(ckBoard,color,d.s);
+      const wasMan=!ckBoard[hops[0].fr][hops[0].fc].king;
+      let captured=false;
+      hops.forEach(h=>{applyCkMoveOnBoard(ckBoard,h);if(h.captures.length)captured=true;});
+      ckQuiet=(captured||wasMan)?0:ckQuiet+1;
+      ckTurn=otherColor(color);
+      ckPreview=null;ckSelected=null;ckMustCapture=null;ckPath=[];
+      renderCheckers();
+      const out=ckOutcome();
+      return out?{result:{winner:out.draw?0:seat}}:{};
+    },
+    onTurn(seat){$('status-checkers').textContent=(seat===GasMP.seat()?'À toi':'Tour de '+GasMP.name(seat))+' ('+(seat===1?'Blancs':'Noirs')+')';},
+    onEnd(r){ckGameOver=true;ckPreview=null;ckSelected=null;ckMustCapture=null;ckPath=[];renderCheckers();$('status-checkers').textContent=r.text;}
+  }
+});
+
+/* ─── DÉMARRAGE ─── */
+loadCScore();updateCScoreUI();
+loadCkScore();updateCkScoreUI();
+initChess();initCheckers();
+</script>
+</body>
+</html>
