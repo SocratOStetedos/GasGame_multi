@@ -8,7 +8,7 @@
       ],
       "$room": {
         ".read": "auth != null && $room.matches(/^[A-HJ-NP-Z2-9]{12}$/) && (data.child('players/p1/uid').val() === auth.uid || data.child('players/p2/uid').val() === auth.uid || !data.child('players/p1').exists() || !data.child('players/p2').exists())",
-        ".write": "auth != null && $room.matches(/^[A-HJ-NP-Z2-9]{12}$/) && ((!data.exists() && newData.exists() && newData.child('createdAt').val() === now && newData.child('moveCount').val() === 0 && !(newData.child('players/p1').exists() && newData.child('players/p2').exists()) && newData.child('players/p1').exists() === newData.child('presence/p1').exists() && newData.child('players/p2').exists() === newData.child('presence/p2').exists() && (newData.child('players/p1/uid').val() === auth.uid || newData.child('players/p2/uid').val() === auth.uid) && !newData.child('moves').exists() && !newData.child('result').exists() && !newData.child('commit').exists() && !newData.child('reveal').exists() && !newData.child('nextRoom').exists()) || (data.exists() && !newData.exists() && (data.child('players/p1/uid').val() === auth.uid || data.child('players/p2/uid').val() === auth.uid) && (data.child('result').exists() || !(data.child('players/p1').exists() && data.child('players/p2').exists()) || now > data.child('createdAt').val() + 86400000)))",
+        ".write": "auth != null && $room.matches(/^[A-HJ-NP-Z2-9]{12}$/) && ((!data.exists() && newData.exists() && newData.child('createdAt').val() === now && newData.child('moveCount').val() === 0 && !(newData.child('players/p1').exists() && newData.child('players/p2').exists()) && newData.child('players/p1').exists() === newData.child('presence/p1').exists() && newData.child('players/p2').exists() === newData.child('presence/p2').exists() && (newData.child('players/p1/uid').val() === auth.uid || newData.child('players/p2/uid').val() === auth.uid) && !newData.child('moves').exists() && !newData.child('result').exists() && !newData.child('commit').exists() && !newData.child('reveal').exists() && !newData.child('nextRoom').exists() && !newData.child('chat').exists()) || (data.exists() && !newData.exists() && (data.child('players/p1/uid').val() === auth.uid || data.child('players/p2/uid').val() === auth.uid) && (data.child('result').exists() || !(data.child('players/p1').exists() && data.child('players/p2').exists()) || now > data.child('createdAt').val() + 86400000)))",
         ".validate": "newData.hasChildren(['game','createdAt','turn','moveCount','players','presence'])",
         "game": {
           ".validate": "newData.isString() && newData.val().matches(/^(connect4|chess|checkers|morpion|pendu|mastermind)$/)"
@@ -115,6 +115,24 @@
           },
           "$other": {
             ".validate": false
+          }
+        },
+        "chat": {
+          "$p": {
+            ".validate": "$p === 'p1' || $p === 'p2'",
+            "$n": {
+              ".write": "auth != null && !data.exists() && newData.exists() && root.child('rooms/'+$room+'/players/p1').exists() && root.child('rooms/'+$room+'/players/p2').exists() && root.child('rooms/'+$room+'/players/'+$p+'/uid').val() === auth.uid && now < root.child('rooms/'+$room+'/createdAt').val() + 86400000",
+              ".validate": "$n.matches(/^([0-9]|[1-9][0-9])$/) && newData.hasChildren(['t','ts']) && newData.child('t').isString() && newData.child('t').val().length >= 1 && newData.child('t').val().length <= 300 && newData.child('ts').val() === now",
+              "t": {
+                ".validate": "newData.isString()"
+              },
+              "ts": {
+                ".validate": "newData.isNumber()"
+              },
+              "$other": {
+                ".validate": false
+              }
+            }
           }
         },
         "$other": {

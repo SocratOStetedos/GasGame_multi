@@ -12,6 +12,7 @@
      rooms/<code>/moves/<n>         journal des coups (jamais modifié)
      rooms/<code>/turn, moveCount   à qui de jouer, nombre de coups
      rooms/<code>/result            fin de partie (écrit une seule fois)
+     rooms/<code>/chat/{p1,p2}/<n>  messages du chat : chacun n'écrit QUE dans son dossier
    Les deux navigateurs rejouent le même journal avec les mêmes règles de jeu :
    chacun CONTRÔLE les coups de l'autre (voir "limites" dans MULTIJOUEUR.md).
 
@@ -27,6 +28,9 @@ const CODE_RE = /^[A-HJ-NP-Z2-9]{12}$/;                       // 12 x 5 bits = 6
 const ROOM_TTL = 24 * 60 * 60 * 1000;                         // un salon expire après 24 h
 const NAME_MAX = 20;
 const CLAIM_AFTER = 30000;                                    // adversaire hors-ligne depuis 30 s => on peut réclamer
+const CHAT_MAX = 300;                                         // caractères par message (les règles Firebase imposent la même limite)
+const CHAT_LIMIT = 100;                                       // messages par joueur et par salon (idem dans les règles : n < 100)
+const CHAT_GAP = 700;                                         // délai minimum entre deux messages (ms), côté navigateur
 const PAGES = { connect4: 'puissance4.html', chess: 'echecs_dames.html', checkers: 'echecs_dames.html', morpion: 'morpion.html', pendu: 'pendu.html', mastermind: 'mastermind.html' };
 const LABELS = { connect4: 'Puissance 4', chess: 'Échecs', checkers: 'Dames', morpion: 'Morpion', pendu: 'Pendu', mastermind: 'Mastermind' };
 
@@ -36,6 +40,7 @@ let serverOffset = 0, connected = true;
 const games = {};          // game -> configuration enregistrée par la page
 let S = null;              // session en cours (une seule à la fois)
 let modal = null, modalGame = null, bar = null, toastBox = null, barRefs = null, booted = false;
+let chatWanted = false;    // panneau de chat ouvert ? (gardé d'un salon à l'autre : la revanche le laisse ouvert)
 
 /* ───────────── Petits outils ───────────── */
 class GErr extends Error { constructor(code, msg) { super(msg); this.code = code; } }
@@ -245,7 +250,8 @@ async function enter(game, id, seat) {
     names: { 1: '', 2: '' }, seated: { 1: false, 2: false }, present: { 1: false, 2: false }, lastSeen: { 1: 0, 2: 0 }, warn: '',
     synced: false, pending: new Map(), optimistic: new Set(),
     offs: [], timers: [], nextRoom: null, offlineSince: 0,
-    commit: null, revealed: null, remoteResult: null, roomTurn: null, turnStrikes: 0, inflight: 0, ready: false, seenCommit: '', seenReveal: ''
+    commit: null, revealed: null, remoteResult: null, roomTurn: null, turnStrikes: 0, inflight: 0, ready: false, seenCommit: '', seenReveal: '',
+    chat: [], chatKeys: new Set(), chatInit: false, chatSeen: 0, chatOpen: false, chatNext: 0, chatLast: 0
   };
   S = T;
   if (cfg.onEnter) cfg.onEnter();
@@ -333,7 +339,9 @@ function attach(T) {
     T.ad.onNames && T.ad.onNames();
     if (T.seated[1] && T.seated[2] && !T.ready) { T.ready = true; T.ad.onReady && T.ad.onReady(); if (T.synced && !T.over) { T.ad.onTurn && T.ad.onTurn(T.turn); T.ad.onIdle && T.ad.onIdle(); } }
     render();
+    renderChat(T);                                                          // un pseudo a pu changer : les messages l'affichent
   });
+  on('chat', v => applyChat(T, v));
   on('presence', v => { applyPresence(T, v); render(); });
   on('result', v => { if (v) { T.remoteResult = v; handleRemoteResult(T, v); } });
   on('turn', v => { T.roomTurn = v; scheduleTurnCheck(T); });
@@ -568,7 +576,7 @@ async function leave(o) {
   S = null; T.left = true;
   T.offs.forEach(f => { try { f(); } catch (e) {} });
   T.timers.forEach(t => clearInterval(t));
-  clearTimeout(T.turnTimer); clearTimeout(T.disputeTimer);
+  clearTimeout(T.turnTimer); clearTimeout(T.disputeTimer); clearTimeout(T.peekTimer);
   try {
     if (sdk && db) {
       const opp = 3 - T.seat;
@@ -623,6 +631,120 @@ async function switchTo(T, newId, seat, created) {
   await enter(T.game, newId, seat);
 }
 
+/* ───────────── Chat de partie ─────────────
+   Chaque joueur écrit dans SON dossier (chat/p1 ou chat/p2), messages n°0, 1, 2… :
+   pas de collision de numéros, et les règles Firebase interdisent d'écrire dans le dossier de l'autre,
+   de modifier ou d'effacer un message déjà envoyé. On trie à l'affichage avec l'heure écrite par le SERVEUR.
+   Le texte est affiché avec textContent (jamais en HTML) : pas d'injection possible. */
+function cleanChat(s) {
+  return String(s || '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, CHAT_MAX);
+}
+function hhmm(ts) {
+  try { return new Date(ts).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }); } catch (e) { return ''; }
+}
+
+function applyChat(T, v) {
+  const list = [];
+  for (const k of [1, 2]) {
+    const box = v && v['p' + k];
+    if (!box) continue;
+    for (const n in box) {                                                   // Firebase renvoie parfois un tableau (clés 0,1,2…), parfois un objet
+      const m = box[n];
+      if (m && typeof m.t === 'string' && typeof m.ts === 'number') list.push({ seat: k, n: Number(n), t: m.t.slice(0, CHAT_MAX), ts: m.ts });
+    }
+  }
+  list.sort((a, b) => a.ts - b.ts || a.seat - b.seat || a.n - b.n);
+  const fresh = list.filter(m => !T.chatKeys.has(m.seat + '/' + m.n));
+  list.forEach(m => { T.chatKeys.add(m.seat + '/' + m.n); if (m.seat === T.seat && m.n >= T.chatNext) T.chatNext = m.n + 1; });
+  T.chat = list;
+  if (!T.chatInit) { T.chatInit = true; T.chatSeen = list.length; }          // l'historique déjà présent au chargement compte comme lu
+  else if (!T.chatOpen) {
+    const last = fresh.filter(m => m.seat !== T.seat).pop();
+    if (last) peekChat(T, last);
+  }
+  renderChat(T);
+}
+
+// Petite bulle près du bouton Chat (et non un toast au milieu de l'écran : il cacherait le plateau)
+function peekChat(T, m) {
+  const q = barRefs;
+  if (!q || S !== T) return;
+  q.chatPeek.textContent = '';
+  q.chatPeek.append(h('b', null, nm(T, m.seat)), ' : ' + (m.t.length > 70 ? m.t.slice(0, 70) + '…' : m.t));
+  q.chatPeek.hidden = false;
+  clearTimeout(T.peekTimer);
+  T.peekTimer = setTimeout(() => { if (barRefs === q) q.chatPeek.hidden = true; }, 6000);
+}
+
+function renderChat(T) {
+  const q = barRefs;
+  if (!q || S !== T || !q.chatBtn) return;
+  if (T.chatOpen) T.chatSeen = T.chat.length;
+  const unread = T.chat.slice(T.chatSeen).filter(m => m.seat !== T.seat).length;
+  q.chatBadge.hidden = !unread;
+  q.chatBadge.textContent = unread > 9 ? '9+' : String(unread);
+  q.chatBtn.classList.toggle('alert', unread > 0);
+  const can = T.seated[1] && T.seated[2];                                    // le chat s'ouvre quand les 2 joueurs sont là (idem dans les règles)
+  q.chatIn.disabled = !can; q.chatSend.disabled = !can;
+  q.chatIn.placeholder = can ? 'Écris un message…' : 'En attente de l’adversaire…';
+  if (!T.chatOpen) return;
+  const box = q.chatList, stick = box.scrollHeight - box.scrollTop - box.clientHeight < 60;
+  box.textContent = '';
+  if (!T.chat.length) box.append(h('div', { class: 'gasmp-chat-empty' }, 'Aucun message pour l’instant. Dis bonjour 👋'));
+  for (const m of T.chat) {
+    const mine = m.seat === T.seat;
+    box.append(h('div', { class: 'gasmp-msg ' + (mine ? 'me' : 'opp') },
+      h('div', { class: 'gasmp-msg-meta' }, (mine ? 'Toi' : nm(T, m.seat)) + ' · ' + hhmm(m.ts)),
+      h('div', { class: 'gasmp-msg-text' }, m.t)));
+  }
+  if (stick || T.chatJustOpened) box.scrollTop = box.scrollHeight;
+  T.chatJustOpened = false;
+}
+
+function setChat(open, focus) {
+  const T = S, q = barRefs;
+  chatWanted = open;
+  if (!T || !q) return;
+  T.chatOpen = open;
+  q.chatPanel.hidden = !open;
+  q.chatBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+  if (open) { T.chatJustOpened = true; q.chatPeek.hidden = true; }
+  renderChat(T);
+  if (open && focus && !q.chatIn.disabled) setTimeout(() => q.chatIn.focus(), 0);
+}
+
+// Renvoie null si le message est refusé tout de suite (vide, trop rapide…), sinon la promesse de l'écriture.
+function sendChat(raw) {
+  const T = S;
+  if (!T || T.left || !sdk) return null;
+  const t = cleanChat(raw);
+  if (!t) return null;
+  if (!(T.seated[1] && T.seated[2])) { toast('Le chat s’ouvre quand ton adversaire a rejoint.'); return null; }
+  const now = Date.now();
+  if (now - T.chatLast < CHAT_GAP) { toast('Doucement 🙂 un message à la fois.'); return null; }
+  const n = T.chatNext;
+  if (n >= CHAT_LIMIT) { toast('Limite de ' + CHAT_LIMIT + ' messages atteinte pour cette partie.', 'err'); return null; }
+  T.chatLast = now; T.chatNext = n + 1;
+  return sdk.set(ref(T, 'chat/p' + T.seat + '/' + n), { t: t, ts: sdk.serverTimestamp() })
+    .catch(e => {
+      toast(isDenied(e)
+        ? 'Message refusé par le serveur. Si tu viens de mettre le site à jour, republie database.rules.json dans Firebase (voir MULTIJOUEUR.md).'
+        : 'Message non envoyé : ' + explain(e), 'err');
+      throw e;
+    });
+}
+
+function submitChat() {
+  const q = barRefs;
+  if (!q) return;
+  const text = q.chatIn.value;
+  const p = sendChat(text);
+  if (!p) return;
+  q.chatIn.value = '';
+  p.catch(() => { if (barRefs === q && !q.chatIn.value) q.chatIn.value = text; });   // envoi raté : on rend le texte à l'utilisateur
+  q.chatIn.focus();
+}
+
 /* ───────────── Interface : barre de partie ───────────── */
 function removeBar() { if (bar) { bar.remove(); bar = null; barRefs = null; } }
 
@@ -650,6 +772,22 @@ function buildBar(T) {
   q.quit = h('button', { class: 'gasmp-btn danger', type: 'button', onclick: () => leave({ confirm: true }) }, '⏻ Quitter');
   q.resetScore = h('button', { class: 'gasmp-btn ghost', type: 'button', title: 'Remettre le score en ligne à zéro', onclick: () => resetScore() }, '⟲');
 
+  // chat : bouton (avec compteur de messages non lus) + panneau qui s'ouvre juste au-dessus de la barre
+  q.chatBadge = h('span', { class: 'gasmp-unread', hidden: '' });
+  q.chatBtn = h('button', { class: 'gasmp-btn', type: 'button', 'aria-expanded': 'false', 'aria-controls': 'gasmp-chat', onclick: () => setChat(!T.chatOpen, true) }, '💬 Chat', q.chatBadge);
+  q.chatList = h('div', { class: 'gasmp-chat-list', role: 'log', 'aria-live': 'polite' });
+  q.chatIn = h('input', {
+    class: 'gasmp-input gasmp-chat-in', maxlength: String(CHAT_MAX), autocomplete: 'off', spellcheck: 'true', 'aria-label': 'Message',
+    onkeydown: ev => { if (ev.key === 'Enter') { ev.preventDefault(); submitChat(); } else if (ev.key === 'Escape') setChat(false); }
+  });
+  q.chatSend = h('button', { class: 'gasmp-btn primary', type: 'button', onclick: submitChat }, 'Envoyer');
+  q.chatPeek = h('button', { class: 'gasmp-peek', type: 'button', hidden: '', title: 'Ouvrir le chat', onclick: () => setChat(true, true) });
+  q.chatPanel = h('div', { class: 'gasmp-chat', id: 'gasmp-chat', role: 'region', 'aria-label': 'Chat de la partie', hidden: '' },
+    h('div', { class: 'gasmp-chat-head' }, h('span', null, '💬 Chat de la partie'),
+      h('button', { class: 'gasmp-chat-x', type: 'button', 'aria-label': 'Fermer le chat', onclick: () => setChat(false) }, '✕')),
+    q.chatList,
+    h('div', { class: 'gasmp-chat-form' }, q.chatIn, q.chatSend));
+
   bar = h('div', { class: 'gasmp-bar', role: 'region', 'aria-label': 'Partie en ligne' },
     h('div', { class: 'gasmp-line' },
       h('span', { class: 'gasmp-badge' }, '🌐 EN LIGNE'),
@@ -659,10 +797,12 @@ function buildBar(T) {
       h('span', { class: 'gasmp-vs' }, 'VS'),
       h('span', { class: 'gasmp-player' }, q.oppDot, q.oppName, q.oppTag)),
     q.status,
-    h('div', { class: 'gasmp-line' }, q.score, q.resetScore, q.claim, q.rematch, q.quit));
+    h('div', { class: 'gasmp-line' }, q.score, q.resetScore, q.chatBtn, q.claim, q.rematch, q.quit),
+    q.chatPanel, q.chatPeek);
   document.body.append(bar);
   barRefs = q;
   render();
+  setChat(chatWanted);                                         // la revanche garde le chat ouvert s'il l'était
 }
 
 function resultText(T) {

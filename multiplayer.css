@@ -118,6 +118,59 @@ body.gasmp-on { padding-bottom: 150px; }
 .gasmp-score b { color: var(--green, #00ff88); font-weight: normal; }
 .gasmp-bar .gasmp-btn { padding: 5px 10px; font-size: .68rem; }
 
+/* ── Chat de partie : le panneau est dans la barre et s'ouvre juste au-dessus ── */
+.gasmp-chat[hidden], .gasmp-unread[hidden], .gasmp-peek[hidden] { display: none !important; }
+.gasmp-peek {            /* aperçu d'un nouveau message : près du bouton Chat, jamais au milieu du plateau */
+  position: absolute; right: 14px; bottom: 100%; margin-bottom: 8px;
+  max-width: min(360px, calc(100vw - 28px)); padding: 8px 12px; text-align: left; cursor: pointer;
+  background: #07110d; color: var(--text, #eafff5); border: 1px solid #f1c40f; border-radius: 10px;
+  font-family: 'Rajdhani', system-ui, sans-serif; font-size: .95rem; line-height: 1.3; overflow-wrap: anywhere;
+  box-shadow: 0 4px 20px rgba(0, 0, 0, .6); animation: gasmp-fade .2s ease-out;
+}
+.gasmp-peek b { color: var(--green, #00ff88); }
+.gasmp-btn { position: relative; }
+.gasmp-btn.alert { border-color: #f1c40f; color: #f1c40f; animation: gasmp-ring 1.4s ease-in-out infinite; }
+@keyframes gasmp-ring { 50% { box-shadow: 0 0 14px rgba(241, 196, 15, .45); } }
+.gasmp-unread {
+  display: inline-block; min-width: 16px; margin-left: 6px; padding: 0 4px; border-radius: 8px;
+  background: #f1c40f; color: #000; font-size: .66rem; line-height: 16px; text-align: center;
+}
+
+.gasmp-chat {
+  position: absolute; right: 14px; bottom: 100%; margin-bottom: 8px;
+  width: min(360px, calc(100vw - 28px)); max-height: min(60vh, 420px);
+  display: flex; flex-direction: column;
+  background: var(--card, #07110d); border: 1px solid var(--green, #00ff88); border-radius: 8px;
+  box-shadow: 0 -6px 30px rgba(0, 0, 0, .7), 0 0 24px rgba(0, 255, 136, .1);
+  animation: gasmp-fade .15s ease-out;
+}
+.gasmp-chat-head {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 8px 12px; border-bottom: 1px solid var(--border, #0f2a1c);
+  font-family: 'Share Tech Mono', monospace; font-size: .74rem; letter-spacing: 1px;
+  color: var(--green, #00ff88); text-transform: uppercase;
+}
+.gasmp-chat-x { background: none; border: none; color: var(--muted, #4a7a60); cursor: pointer; font-size: 1rem; padding: 2px 6px; }
+.gasmp-chat-x:hover { color: var(--green, #00ff88); }
+.gasmp-chat-list {
+  flex: 1; min-height: 120px; overflow-y: auto; padding: 10px 12px;
+  display: flex; flex-direction: column; gap: 8px; overscroll-behavior: contain;
+}
+.gasmp-chat-empty { margin: auto; color: var(--muted, #4a7a60); font-size: .85rem; text-align: center; }
+.gasmp-msg { max-width: 84%; display: flex; flex-direction: column; gap: 2px; }
+.gasmp-msg.me { align-self: flex-end; align-items: flex-end; }
+.gasmp-msg.opp { align-self: flex-start; align-items: flex-start; }
+.gasmp-msg-meta { font-family: 'Share Tech Mono', monospace; font-size: .62rem; color: var(--muted, #4a7a60); }
+.gasmp-msg-text {
+  padding: 6px 10px; border-radius: 10px; font-size: .95rem; line-height: 1.35;
+  white-space: pre-wrap; overflow-wrap: anywhere; user-select: text;
+}
+.gasmp-msg.me .gasmp-msg-text { background: rgba(0, 255, 136, .14); border: 1px solid rgba(0, 255, 136, .35); border-bottom-right-radius: 3px; }
+.gasmp-msg.opp .gasmp-msg-text { background: #0d1a14; border: 1px solid var(--border, #0f2a1c); border-bottom-left-radius: 3px; }
+.gasmp-chat-form { display: flex; gap: 6px; padding: 8px; border-top: 1px solid var(--border, #0f2a1c); }
+.gasmp-chat-in { flex: 1; min-width: 0; font-size: 16px; padding: 8px 10px; }   /* 16 px : iOS ne zoome pas dans le champ */
+.gasmp-chat-in:disabled { opacity: .5; }
+
 /* ── Notifications ── */
 .gasmp-toasts {
   position: fixed; left: 50%; transform: translateX(-50%); bottom: 170px; z-index: 450;
@@ -135,6 +188,7 @@ body.gasmp-on { padding-bottom: 150px; }
   .gasmp-name { width: 100px; }
   body.gasmp-on { padding-bottom: 190px; }
   .gasmp-toasts { bottom: 205px; }
+  .gasmp-chat { right: 14px; left: 14px; width: auto; }
 }
 
 /* ── Pendant une partie en ligne, on masque les réglages du solo (bot, score local, nouvelle partie…) ── */

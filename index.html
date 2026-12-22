@@ -348,11 +348,11 @@ footer span{color:var(--green);}
     <p class="game-desc">Deux jeux de plateau dans une seule page. Des Échecs complets avec toutes les règles, et les Dames avec prises obligatoires et promotion en dame.</p>
     <div class="how">
       <div class="how-title">💡 Comment c'est codé ?</div>
-      <p>Les Échecs utilisent un <code>tableau de 64 cases</code>. Chaque pièce a ses règles de déplacement ; on génère tous les coups possibles, on les joue sur une <code>copie</code> du plateau et on <b>jette</b> ceux qui laissent ton roi en échec (roque, prise en passant et promotion compris). L'IA utilise <code>Minimax avec Alpha-Bêta</code> et une valeur par pièce (pion=100, cavalier=320, tour=500, dame=900…) pour évaluer la position. Aux Dames, la <code>prise obligatoire</code> et les rafles sont gérées case par case.</p>
+      <p>Les Échecs utilisent un <code>tableau de 64 cases</code>. Chaque pièce a ses règles de déplacement ; on génère tous les coups possibles, on les joue sur une <code>copie</code> du plateau et on <b>jette</b> ceux qui laissent ton roi en échec (roque, prise en passant et promotion compris). L'IA utilise <code>Minimax avec Alpha-Bêta</code> et une valeur par pièce (pion=100, cavalier=320, tour=500, dame=900…) pour évaluer la position. Aux Dames, la <code>prise obligatoire</code> et les rafles sont gérées case par case. Pour les <b>pièces prises</b>, on garde une liste : à chaque coup, si une pièce disparaît, on la range dans la liste du joueur qui l'a prise. Le <b>journal</b> écrit une phrase à chaque coup (« Gaspard a déplacé son cavalier de G1 en F3 ») à partir de la pièce, de sa case de départ et de sa case d'arrivée.</p>
     </div>
     <div class="how online">
       <div class="how-title">🌐 Et en ligne ?</div>
-      <p>Aux Échecs, on envoie <code>{f: 52, t: 36}</code> (case de départ, case d'arrivée). Aux Dames, on envoie tout le trajet de la rafle, par exemple <code>"42.28.14"</code>. <b>Chaque navigateur vérifie que le coup est légal</b> : si ton adversaire envoie un coup interdit, il perd la partie.</p>
+      <p>Aux Échecs, on envoie <code>{f: 52, t: 36}</code> (case de départ, case d'arrivée). Aux Dames, on envoie tout le trajet de la rafle, par exemple <code>"42.28.14"</code>. <b>Chaque navigateur vérifie que le coup est légal</b> : si ton adversaire envoie un coup interdit, il perd la partie. Les pièces prises et le journal ne sont <b>pas</b> envoyés : chaque navigateur les reconstruit en rejouant les coups (même après un rechargement de la page).</p>
     </div>
     <a class="play-btn" href="echecs_dames.html">▶ Jouer</a>
   </div>
@@ -366,7 +366,7 @@ footer span{color:var(--green);}
   <div><b>1</b>Choisis « 🌐 En ligne » dans le menu <i>Mode</i> d'un jeu</div>
   <div><b>2</b>Clique « Créer un salon » : tu reçois un code et un lien</div>
   <div><b>3</b>Envoie-les à ton pote : il colle le code ou ouvre le lien</div>
-  <div><b>4</b>Vous jouez en direct. Tu peux changer ton pseudo à tout moment</div>
+  <div><b>4</b>Vous jouez en direct et vous discutez avec le bouton 💬 Chat. Tu peux changer ton pseudo à tout moment</div>
 </div>
 
 <div class="games">
@@ -377,7 +377,7 @@ footer span{color:var(--green);}
     <p class="game-desc">Pas de serveur à nous : tout tourne dans ton navigateur, avec une base de données gratuite (Firebase) au milieu.</p>
     <div class="how">
       <div class="how-title">💡 Comment c'est codé ?</div>
-      <p>Un <code>salon</code> est une petite fiche dans la base, avec un code au hasard de 12 caractères. Chaque coup y est écrit, et le navigateur de l'autre joueur <code>écoute</code> la fiche en direct pour rejouer le coup chez lui. Pour savoir qui est qui sans compte, Firebase donne à chacun un <code>identifiant anonyme</code>. Si ta connexion saute, la page se reconnecte toute seule et rejoue les coups manqués.</p>
+      <p>Un <code>salon</code> est une petite fiche dans la base, avec un code au hasard de 12 caractères. Chaque coup y est écrit, et le navigateur de l'autre joueur <code>écoute</code> la fiche en direct pour rejouer le coup chez lui. Pour savoir qui est qui sans compte, Firebase donne à chacun un <code>identifiant anonyme</code>. Si ta connexion saute, la page se reconnecte toute seule et rejoue les coups manqués. Le <b>chat</b> est un deuxième petit dossier dans la fiche : chaque joueur écrit dans <b>le sien</b> (<code>chat/p1</code> ou <code>chat/p2</code>), donc personne ne peut écrire à la place de l'autre ni modifier un message déjà envoyé. Les messages s'affichent avec <code>textContent</code>, jamais en HTML : si quelqu'un tape du code, il reste du texte.</p>
     </div>
   </div>
 

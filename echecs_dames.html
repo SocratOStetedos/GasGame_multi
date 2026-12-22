@@ -87,6 +87,38 @@ select:focus{outline:none;border-color:var(--green);}
 .ck-black{background:radial-gradient(circle at 35% 35%,#555,#111);color:#fff;}
 .ck-king::after{content:'♛';font-size:.85rem;}
 
+/* ── Cartes joueur (pièces prises, avantage) + journal des actions ── */
+.board-col{width:450px;max-width:100%;}
+.pcard{display:flex;align-items:center;gap:8px;min-height:42px;padding:6px 10px;margin:6px 0;background:var(--card);border:1px solid var(--border);border-radius:6px;transition:border-color .2s,box-shadow .2s;}
+.pcard.turn{border-color:var(--green);box-shadow:0 0 12px rgba(0,255,136,.18);}
+.pc-dot{width:12px;height:12px;border-radius:50%;flex:none;border:1px solid rgba(255,255,255,.5);}
+.pc-dot.white{background:#e8e8e8;}
+.pc-dot.black{background:#111;border-color:#6b8f7b;}
+.pc-name{font-weight:700;font-size:.95rem;max-width:130px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.pc-tag{color:var(--muted);font-size:.72rem;white-space:nowrap;}
+.pc-caps{flex:1;display:flex;flex-wrap:wrap;align-items:center;min-width:0;padding-left:4px;}
+.pc-none{color:var(--muted);font-size:.7rem;font-family:'Share Tech Mono',monospace;}
+.pc-adv{font-family:'Share Tech Mono',monospace;font-size:.78rem;color:var(--green);white-space:nowrap;}
+.cap{font-size:1.2rem;line-height:1.1;margin-right:-2px;}
+.cap.w{color:#eafff5;}
+.cap.b{color:#6fc79a;}
+.cap-ck{position:relative;display:inline-block;width:17px;height:17px;border-radius:50%;margin-right:-5px;border:2px solid rgba(0,0,0,.4);}
+.cap-ck.k::after{content:'♛';position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:.6rem;}
+.cap-ck.ck-white.k::after{color:#000;}
+.cap-ck.ck-black.k::after{color:#fff;}
+.log-panel{width:250px;flex-shrink:0;background:var(--card);border:1px solid var(--border);border-radius:8px;padding:14px;}
+.log-panel h3{font-family:'Share Tech Mono',monospace;color:var(--green);font-size:.7rem;letter-spacing:2px;margin-bottom:10px;text-transform:uppercase;}
+.log-list{list-style:none;height:440px;overflow-y:auto;font-size:.9rem;line-height:1.35;display:flex;flex-direction:column;gap:4px;padding-right:4px;overscroll-behavior:contain;}
+.log-list:empty::before{content:'Aucun coup joué pour l’instant.';color:var(--muted);font-size:.8rem;}
+.log-list li{padding:4px 6px;border-left:3px solid var(--border);border-radius:2px;background:rgba(255,255,255,.02);overflow-wrap:anywhere;}
+.log-list li.w{border-left-color:#d8d8d8;}
+.log-list li.b{border-left-color:#4f7a62;}
+.log-list li.prise{background:rgba(231,76,60,.10);}
+.log-list li.echec{background:rgba(241,196,15,.10);}
+.log-list .num{color:var(--muted);font-family:'Share Tech Mono',monospace;font-size:.66rem;margin-right:5px;}
+.log-list .who{color:var(--green);font-weight:700;}
+@media(max-width:760px){.log-panel{width:100%;max-width:450px;}.log-list{height:210px;}}
+
 @media(max-width:520px){
   .chess-board,.checkers-board{grid-template-columns:repeat(8,42px);grid-template-rows:repeat(8,42px);}
   .sq{width:42px;height:42px;font-size:1.4rem;}
@@ -136,12 +168,16 @@ select:focus{outline:none;border-color:var(--green);}
       Nuls : <span class="v" id="csd">0</span>
     </div>
   </div>
-  <div>
+  <div class="board-col">
     <div id="status-chess">Blancs jouent</div>
+    <div class="pcard" id="chess-top"></div>
     <div id="chess-board" class="chess-board board-wrap" style="display:grid;"></div>
-    <div id="captured-black" style="min-height:22px;font-size:1.1rem;padding:4px 0;color:#888;"></div>
-    <div id="captured-white" style="min-height:22px;font-size:1.1rem;padding:4px 0;color:#ccc;"></div>
+    <div class="pcard" id="chess-bottom"></div>
   </div>
+  <aside class="log-panel" aria-label="Journal des coups">
+    <h3>// Journal des coups</h3>
+    <ol class="log-list" id="chess-log" aria-live="polite"></ol>
+  </aside>
 </div>
 </div>
 
@@ -163,10 +199,16 @@ select:focus{outline:none;border-color:var(--green);}
       Nuls : <span class="v" id="ckd">0</span>
     </div>
   </div>
-  <div>
+  <div class="board-col">
     <div id="status-checkers">Blancs jouent</div>
+    <div class="pcard" id="ck-top"></div>
     <div id="ck-board" class="checkers-board board-wrap" style="display:grid;"></div>
+    <div class="pcard" id="ck-bottom"></div>
   </div>
+  <aside class="log-panel" aria-label="Journal des coups">
+    <h3>// Journal des coups</h3>
+    <ol class="log-list" id="ck-log" aria-live="polite"></ol>
+  </aside>
 </div>
 </div>
 
@@ -499,12 +541,64 @@ function showTab(name){
   switchTab(name);
 }
 
+/* ── Affichage commun : cartes joueur (pièces prises) + journal des actions ──
+   Tout est CALCULÉ localement à partir des coups joués : rien de plus n'est écrit dans Firebase, et comme chaque
+   navigateur rejoue le journal de la partie, le journal et les pièces prises se reconstruisent aussi après un rechargement. */
+const colSide=c=>c==='white'?'Blancs':'Noirs';
+const sqName=i=>'ABCDEFGH'[col(i)]+(8-row(i));                 // index 0..63 → "G1"
+
+function makeLog(id){return{id,list:[],shown:0};}
+function logClear(L){L.list=[];L.shown=0;const box=$(L.id);if(box)box.textContent='';}   // vide aussi l'affichage (nouvelle partie, resynchronisation)
+function logAdd(L,e){L.list.push(e);}
+/* Ajoute seulement les nouvelles lignes (rapide, même en rejouant 200 coups). full=true : tout reconstruire (ex. pseudo changé). */
+function logRender(L,full,nameOf){
+  const box=$(L.id);
+  if(full||L.shown>L.list.length){box.textContent='';L.shown=0;}
+  const stick=L.shown===0||box.scrollHeight-box.scrollTop-box.clientHeight<40;
+  for(;L.shown<L.list.length;L.shown++){
+    const e=L.list[L.shown],li=document.createElement('li');
+    li.className=(e.color==='white'?'w':'b')+(e.cap?' prise':'')+(e.chk?' echec':'');
+    const num=document.createElement('span');num.className='num';num.textContent=(L.shown+1)+'.';
+    const who=document.createElement('span');who.className='who';who.textContent=e.name||nameOf(e.color);
+    li.append(num,who,' '+e.text);                              // textContent / append(texte) : jamais de HTML (les pseudos viennent d'internet)
+    box.appendChild(li);
+  }
+  if(stick)box.scrollTop=box.scrollHeight;
+}
+
+function fillCard(el,color,name,capNodes,adv,turn){
+  el.textContent='';
+  el.classList.toggle('turn',!!turn);
+  const dot=document.createElement('span');dot.className='pc-dot '+color;
+  const nm=document.createElement('span');nm.className='pc-name';nm.textContent=name;nm.title=name;
+  const caps=document.createElement('span');caps.className='pc-caps';
+  if(capNodes.length)capNodes.forEach(n=>caps.appendChild(n));
+  else{const none=document.createElement('span');none.className='pc-none';none.textContent='aucune prise';caps.appendChild(none);}
+  el.append(dot,nm);
+  if(name!==colSide(color)){const tg=document.createElement('span');tg.className='pc-tag';tg.textContent='('+colSide(color)+')';el.appendChild(tg);}
+  el.appendChild(caps);
+  if(adv>0){const a=document.createElement('span');a.className='pc-adv';a.textContent='+'+adv;a.title='Avantage matériel';el.appendChild(a);}
+}
+
 /* ───────────────────────── ÉCHECS : état ───────────────────────── */
 let cBoard=[],cTurn='white',cSelected=null,cMoves=[],cEnPassant=null,cHalf=0;
 let cCastle={wK:true,wQR:true,wKR:true,bK:true,bQR:true,bKR:true};
 let cLastFrom=-1,cLastTo=-1,cGameOver=false,cCapW=[],cCapB=[];
 let cScore={w:0,b:0,d:0};
 let cBotThinking=false,cPromoOpen=false,cEpoch=0;
+const chessLog=makeLog('chess-log');
+const PNAME={P:'pion',N:'cavalier',B:'fou',R:'tour',Q:'dame',K:'roi'};
+const PPOSS={P:'son pion',N:'son cavalier',B:'son fou',R:'sa tour',Q:'sa dame',K:'son roi'};
+const PART={P:'un pion',N:'un cavalier',B:'un fou',R:'une tour',Q:'une dame',K:'un roi'};
+const CAP_VAL={P:1,N:3,B:3,R:5,Q:9,K:0};                       // valeur "classique" des pièces, pour l'avantage matériel
+const CAP_ORDER='QRBNP';
+
+/* Nom affiché pour un camp : pseudo en ligne, pseudo + "Bot" contre l'ordinateur, Blancs/Noirs à deux sur le même écran */
+function chessPlayerName(color){
+  if(GasMP.active())return GasMP.name(color==='white'?1:2);
+  if($('chess-mode').value==='bot')return color===$('chess-color').value?GasMP.getName():'Bot';
+  return colSide(color);
+}
 
 function loadCScore(){try{const s=localStorage.getItem('chess_score');if(s)cScore=JSON.parse(s);}catch(e){}}
 function saveCScore(){try{localStorage.setItem('chess_score',JSON.stringify(cScore));}catch(e){}}
@@ -515,7 +609,7 @@ function chessReset(){
   cEpoch++;
   cBoard=newChessBoard();cTurn='white';cSelected=null;cMoves=[];cEnPassant=null;cHalf=0;
   cCastle={wK:true,wQR:true,wKR:true,bK:true,bQR:true,bKR:true};
-  cLastFrom=-1;cLastTo=-1;cGameOver=false;cBotThinking=false;cPromoOpen=false;cCapW=[];cCapB=[];
+  cLastFrom=-1;cLastTo=-1;cGameOver=false;cBotThinking=false;cPromoOpen=false;cCapW=[];cCapB=[];logClear(chessLog);
   $('promo-dialog').classList.remove('show');
   renderChess();
   $('status-chess').textContent='Blancs jouent';
@@ -552,19 +646,51 @@ function renderChess(){
     sq.onclick=()=>cClick(i);
     bd.appendChild(sq);
   }
-  $('captured-white').textContent='Capturées(N): '+cCapB.map(p=>PIECES[p]).join('');
-  $('captured-black').textContent='Capturées(B): '+cCapW.map(p=>PIECES[p]).join('');
+  renderChessCards();
+  logRender(chessLog,false,chessPlayerName);
 }
 
-/* Joue un coup sur l'état global (solo ET en ligne passent par ici) */
+/* Cartes joueur : pièces prises (triées par valeur) + avantage matériel réel (calculé sur le plateau : promotions comprises) */
+function renderChessCards(){
+  const view=chessViewColor(),opp=otherColor(view);
+  const mat=c=>cBoard.reduce((s,p)=>s+(p&&pColor(p)===c?CAP_VAL[p.toUpperCase()]:0),0);
+  const diff=mat('white')-mat('black');                        // > 0 : les Blancs sont devant
+  const nodes=pieces=>pieces.slice().sort((a,b)=>CAP_ORDER.indexOf(a.toUpperCase())-CAP_ORDER.indexOf(b.toUpperCase())).map(p=>{
+    const s=document.createElement('span');s.className='cap '+(isWhite(p)?'w':'b');s.textContent=PIECES[p];s.title=PNAME[p.toUpperCase()];return s;});
+  const put=(el,color)=>fillCard(el,color,chessPlayerName(color),nodes(color==='white'?cCapB:cCapW),color==='white'?diff:-diff,!cGameOver&&cTurn===color);
+  put($('chess-top'),opp);put($('chess-bottom'),view);        // cCapB = pièces NOIRES prises, donc par les Blancs (et inversement)
+}
+
+/* Une ligne du journal : "a déplacé son cavalier de G1 en F3 et a pris un pion — échec !" */
+function logChessMove(mv,piece,captured,mover){
+  const t=piece.toUpperCase();
+  let text;
+  if(mv.castle)text='a fait le '+(mv.castle.endsWith('K')?'petit':'grand')+' roque ('+sqName(mv.from)+' → '+sqName(mv.to)+')';
+  else{
+    text='a déplacé '+PPOSS[t]+' de '+sqName(mv.from)+' en '+sqName(mv.to);
+    const extra=[];
+    if(captured)extra.push('a pris '+PART[captured.toUpperCase()]+(mv.enPassantCap!==undefined?' en passant':''));
+    if(mv.promo)extra.push('l’a promu en '+PNAME[mv.promo.toUpperCase()]);
+    if(extra.length===1)text+=' et '+extra[0];
+    else if(extra.length===2)text+=', '+extra[0]+' et '+extra[1];
+  }
+  const chk=isInCheck(cBoard,cTurn);                           // cTurn = l'adversaire, déjà passé la main
+  const mate=chk&&getAllMoves(cBoard,cTurn,cCastle,cEnPassant).length===0;
+  text+=mate?' — échec et mat !':chk?' — échec !':'.';
+  logAdd(chessLog,{color:mover,text,cap:!!captured,chk,name:GasMP.active()?null:chessPlayerName(mover)});
+}
+
+/* Joue un coup sur l'état global (solo, bot ET en ligne passent par ici) */
 function chessStep(mv){
   const piece=cBoard[mv.from];
   const captured=cBoard[mv.to]||(mv.enPassantCap!==undefined?cBoard[mv.enPassantCap]:null);
   if(captured)(isWhite(captured)?cCapW:cCapB).push(captured);
+  const mover=pColor(piece);
   cEnPassant=applyMoveOnBoard(cBoard,mv,cCastle);
   cHalf=(piece.toUpperCase()==='P'||captured)?0:cHalf+1;
   cLastFrom=mv.from;cLastTo=mv.to;cSelected=null;cMoves=[];
   cTurn=otherColor(cTurn);
+  logChessMove(mv,piece,captured,mover);
 }
 
 function askPromotion(color){
@@ -630,7 +756,7 @@ function checkChessEnd(){
     $('status-chess').textContent=`Match nul — ${out.draw}`;
     cScore.d++;
   }
-  cGameOver=true;saveCScore();updateCScoreUI();
+  cGameOver=true;saveCScore();updateCScoreUI();renderChessCards();
   return true;
 }
 function botThinkChess(delay){
@@ -675,6 +801,7 @@ GasMP.register('chess',{
       const out=chessOutcome(cBoard,cTurn,cCastle,cEnPassant,cHalf);
       return out?{result:{winner:out.mate?seat:0}}:{};
     },
+    onNames(){renderChess();logRender(chessLog,true,chessPlayerName);},     // un pseudo a changé : cartes et journal le reprennent
     onTurn(seat){
       const chk=isInCheck(cBoard,cTurn)?'⚠ ÉCHEC ! ':'';
       $('status-chess').textContent=chk+(seat===GasMP.seat()?'À toi':'Tour de '+GasMP.name(seat))+' ('+(seat===1?'Blancs':'Noirs')+')';
@@ -686,6 +813,46 @@ GasMP.register('chess',{
 /* ───────────────────────── DAMES ───────────────────────── */
 let ckBoard=[],ckTurn='white',ckSelected=null,ckMoves=[],ckGameOver=false,ckMustCapture=null,ckQuiet=0;
 let ckPreview=null,ckPath=[],ckEpoch=0;
+let ckLost={white:[],black:[]};                                 // pièces perdues par chaque camp : true = c'était une dame
+let ckTurnLog=null;                                             // le trajet du tour en cours (une rafle = plusieurs sauts, UNE ligne de journal)
+const ckLog=makeLog('ck-log');
+
+function ckPlayerName(color){
+  if(GasMP.active())return GasMP.name(color==='white'?1:2);
+  if($('ck-mode').value==='bot')return color==='white'?GasMP.getName():'Bot';       // le bot joue toujours les Noirs
+  return colSide(color);
+}
+const ckSqName=i=>'ABCDEFGH'[i&7]+(8-(i>>3));                   // case numérotée ligne*8+colonne → "C3"
+/* Pièces prises par un saut : à lire AVANT de jouer le saut (après, elles ont disparu du plateau) */
+function ckCapsOf(b,mv){return mv.captures.map(([r,c])=>!!(b[r][c]&&b[r][c].king));}
+function ckLogTurn(color,wasKing,squares,kings,promoted,name){
+  const men=kings.filter(k=>!k).length,dames=kings.length-men;
+  const taken=[];
+  if(men)taken.push(men===1?'un pion':men+' pions');
+  if(dames)taken.push(dames===1?'une dame':dames+' dames');
+  const pc=wasKing?'sa dame':'son pion',from=ckSqName(squares[0]),to=ckSqName(squares[squares.length-1]);
+  let text;
+  if(!kings.length)text='a déplacé '+pc+' de '+from+' en '+to;
+  else if(kings.length===1)text='a déplacé '+pc+' de '+from+' en '+to+' et a pris '+taken[0];
+  else text='a pris '+taken.join(' et ')+' en une rafle avec '+pc+' : '+squares.map(ckSqName).join(' → ');
+  text+=promoted?' — promotion en dame !':'.';
+  logAdd(ckLog,{color,text,cap:kings.length>0,name});
+}
+function ckFlushTurnLog(r,c){                                   // le tour se termine : on écrit la ligne avec le trajet complet
+  const L=ckTurnLog;ckTurnLog=null;if(!L)return;
+  const promoted=!L.king&&!!(ckBoard[r][c]&&ckBoard[r][c].king);
+  ckLogTurn(L.color,L.king,L.squares,L.caps,promoted,L.name);
+}
+/* Cartes joueur : pions/dames pris + avantage (différence du nombre de pièces restantes) */
+function renderCkCards(){
+  const view=(GasMP.active()&&GasMP.seat()===2)?'black':'white',opp=otherColor(view);
+  const count=c=>{let n=0;for(const rw of ckBoard)for(const p of rw)if(p&&p.color===c)n++;return n;};
+  const diff=count('white')-count('black');
+  const nodes=(kings,color)=>kings.slice().sort((a,b)=>b-a).map(k=>{
+    const s=document.createElement('span');s.className='cap-ck '+(color==='white'?'ck-white':'ck-black')+(k?' k':'');s.title=k?'dame':'pion';return s;});
+  const put=(el,color)=>fillCard(el,color,ckPlayerName(color),nodes(ckLost[otherColor(color)],otherColor(color)),color==='white'?diff:-diff,!ckGameOver&&ckTurn===color);
+  put($('ck-top'),opp);put($('ck-bottom'),view);
+}
 let ckScore={w:0,b:0,d:0};
 
 function loadCkScore(){try{const s=localStorage.getItem('ck_score');if(s)ckScore=JSON.parse(s);}catch(e){}}
@@ -696,6 +863,7 @@ function resetCkScore(){ckScore={w:0,b:0,d:0};saveCkScore();updateCkScoreUI();}
 function ckReset(){
   ckEpoch++;
   ckBoard=newCkBoard();ckTurn='white';ckSelected=null;ckMoves=[];ckGameOver=false;ckMustCapture=null;ckQuiet=0;ckPreview=null;ckPath=[];
+  ckLost={white:[],black:[]};ckTurnLog=null;logClear(ckLog);
   renderCheckers();
   $('status-checkers').textContent='Blancs jouent';
 }
@@ -728,6 +896,8 @@ function renderCheckers(){
     sq.onclick=()=>ckClick(dr,dc);
     bd.appendChild(sq);
   }
+  renderCkCards();
+  logRender(ckLog,false,ckPlayerName);
 }
 
 /* Fin de partie des dames : plus de coup possible = défaite ; 80 demi-coups sans prise ni coup de pion = nul */
@@ -745,7 +915,7 @@ function checkCheckersEnd(){
     $('status-checkers').textContent=`${winner} gagnent !`;
     if(winner==='Blancs')ckScore.w++;else ckScore.b++;
   }
-  ckGameOver=true;saveCkScore();updateCkScoreUI();
+  ckGameOver=true;saveCkScore();updateCkScoreUI();renderCkCards();
   return true;
 }
 
@@ -771,6 +941,10 @@ function ckClick(r,c){
 function applyCheckersMove(mv,playerTurn){
   const piece=ckBoard[mv.fr][mv.fc];
   const wasMan=!piece.king;
+  const kings=ckCapsOf(ckBoard,mv);                              // pièces prises par ce saut (lues avant de jouer)
+  if(!ckTurnLog)ckTurnLog={color:ckTurn,king:piece.king,squares:[mv.fr*8+mv.fc],caps:[],name:ckPlayerName(ckTurn)};
+  ckTurnLog.squares.push(mv.tr*8+mv.tc);ckTurnLog.caps.push(...kings);
+  ckLost[otherColor(ckTurn)].push(...kings);
   applyCkMoveOnBoard(ckBoard,mv);
   ckQuiet=(mv.captures.length||wasMan)?0:ckQuiet+1;
   if(mv.captures.length){
@@ -783,6 +957,7 @@ function applyCheckersMove(mv,playerTurn){
     }
   }
   ckMustCapture=null;ckSelected=null;
+  ckFlushTurnLog(mv.tr,mv.tc);                                   // la rafle est finie : une seule ligne pour tout le trajet
   ckTurn=ckTurn==='white'?'black':'white';
   renderCheckers();
   checkCheckersEnd();
@@ -841,9 +1016,15 @@ GasMP.register('checkers',{
     applyMove(d,seat){
       const color=seat===1?'white':'black';
       const hops=ckParsePath(ckBoard,color,d.s);
-      const wasMan=!ckBoard[hops[0].fr][hops[0].fc].king;
+      const wasKing=ckBoard[hops[0].fr][hops[0].fc].king,wasMan=!wasKing;
       let captured=false;
-      hops.forEach(h=>{applyCkMoveOnBoard(ckBoard,h);if(h.captures.length)captured=true;});
+      const caps=[],squares=[hops[0].fr*8+hops[0].fc];
+      hops.forEach(h=>{
+        const kings=ckCapsOf(ckBoard,h);caps.push(...kings);ckLost[otherColor(color)].push(...kings);   // avant de jouer le saut
+        applyCkMoveOnBoard(ckBoard,h);squares.push(h.tr*8+h.tc);if(h.captures.length)captured=true;
+      });
+      const end=hops[hops.length-1];
+      ckLogTurn(color,wasKing,squares,caps,wasMan&&ckBoard[end.tr][end.tc].king,GasMP.active()?null:ckPlayerName(color));
       ckQuiet=(captured||wasMan)?0:ckQuiet+1;
       ckTurn=otherColor(color);
       ckPreview=null;ckSelected=null;ckMustCapture=null;ckPath=[];
@@ -851,6 +1032,7 @@ GasMP.register('checkers',{
       const out=ckOutcome();
       return out?{result:{winner:out.draw?0:seat}}:{};
     },
+    onNames(){renderCheckers();logRender(ckLog,true,ckPlayerName);},        // un pseudo a changé : cartes et journal le reprennent
     onTurn(seat){$('status-checkers').textContent=(seat===GasMP.seat()?'À toi':'Tour de '+GasMP.name(seat))+' ('+(seat===1?'Blancs':'Noirs')+')';},
     onEnd(r){ckGameOver=true;ckPreview=null;ckSelected=null;ckMustCapture=null;ckPath=[];renderCheckers();$('status-checkers').textContent=r.text;}
   }

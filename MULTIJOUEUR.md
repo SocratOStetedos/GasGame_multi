@@ -5,6 +5,9 @@ Jouer à distance sur **GitHub Pages**, avec **Firebase Realtime Database** + **
 - Les 5 jeux ont un mode « 🌐 En ligne » : Morpion, Puissance 4, Échecs, Dames, Pendu, Mastermind.
 - Les modes solo (bot) et « 2 joueurs sur le même écran » fonctionnent **exactement comme avant** et n'ont besoin d'aucune configuration.
 - Tant que `firebase-config.js` n'est pas rempli, le bouton « En ligne » affiche simplement « pas encore configuré ».
+- **Chat de partie** (tous les jeux) et, aux **Échecs / Dames**, **pièces prises + journal des actions** — voir §3.
+
+> ⚠ **Tu avais déjà configuré Firebase avant l'ajout du chat ?** Il faut **republier `database.rules.json`** (Firebase → Realtime Database → Règles → coller le fichier → Publier, ou `firebase deploy --only database`). Sans ça, les parties marchent comme avant, mais l'envoi d'un message de chat est refusé (l'appli te le dit : « republie database.rules.json »).
 
 ---
 
@@ -48,6 +51,8 @@ Jouer à distance sur **GitHub Pages**, avec **Firebase Realtime Database** + **
 7. **Quitter** : en pleine partie, « Quitter » = **abandon** (après confirmation, l'adversaire gagne) ; si personne n'a rejoint, le salon est simplement supprimé. La page repasse toute seule en mode solo.
 8. **Déconnexion** : la page se reconnecte automatiquement et rejoue les coups manqués. Si tu recharges la page, « ↩ Reprendre ma dernière partie » te remet dans ton salon (même navigateur). Si l'adversaire reste hors-ligne **plus de 25 s** (date écrite par le *serveur* Firebase), un bouton « Réclamer la victoire » apparaît.
 9. **Expiration** : un salon sans fin de partie n'est plus utilisable au bout de **24 h** (les règles refusent les nouveaux coups et la fenêtre affiche « salon expiré »).
+10. **Chat** : le bouton **💬 Chat** (dans la barre du bas) ouvre un panneau ; Entrée envoie, Échap ferme. Il s'active quand les **deux joueurs** sont dans le salon et reste utilisable **après la fin de la partie** (« gg »). Un compteur jaune indique les messages non lus, et une petite bulle montre le début d'un nouveau message quand le panneau est fermé. L'historique revient après un rechargement de la page. Limites : **300 caractères** par message, **100 messages par joueur** et par salon, un message toutes les ~0,7 s. La revanche (nouveau salon) repart avec un chat vide.
+11. **Échecs & Dames — pièces prises et journal** : au-dessus et en dessous du plateau, une carte par joueur affiche son **pseudo**, les **pièces (ou pions/dames) qu'il a prises** et son **avantage matériel** (`+3`) ; la carte du joueur qui doit jouer est entourée de vert. À droite, le **journal** raconte chaque action : « *Gaspard a déplacé son cavalier de G1 en F3.* », « *… et a pris un pion* », « *a fait le petit roque* », « *… et l'a promu en dame* », « *— échec !* / *— échec et mat !* », et aux Dames « *a pris 2 pions en une rafle avec son pion : B2 → D4 → F6* ». Ça marche aussi contre le bot et à 2 sur le même écran (le bot s'appelle « Bot »). Les cases sont notées comme aux échecs (colonne `A`–`H`, ligne `1`–`8`).
 
 ---
 
@@ -63,7 +68,7 @@ Jouer à distance sur **GitHub Pages**, avec **Firebase Realtime Database** + **
 
 (Ces limites peuvent changer : revérifie sur la page de tarifs.)
 
-**Ce que ça représente.** Un salon mesure ≈ **0,5 Ko** à la création, puis ≈ **30 à 60 octets par coup** (mesuré : un Puissance 4 complet = 496 octets). Une partie d'échecs de 80 demi-coups pèse environ 4 Ko. Le trafic est surtout limité par les **100 connexions simultanées** (≈ 50 parties en même temps), pas par le volume.
+**Ce que ça représente.** Un salon mesure ≈ **0,5 Ko** à la création, puis ≈ **30 à 60 octets par coup** (mesuré : un Puissance 4 complet = 496 octets). Une partie d'échecs de 80 demi-coups pèse environ 4 Ko. Le trafic est surtout limité par les **100 connexions simultanées** (≈ 50 parties en même temps), pas par le volume. Le **chat** ajoute ≈ 40 octets + le texte par message (quelques Ko par partie ; au pire 2 × 100 × 300 caractères ≈ 60 Ko, pour un salon qui disparaît au bout de 24 h). Les pièces prises et le journal **ne coûtent rien** : ils ne sont pas stockés, chaque navigateur les recalcule en rejouant les coups.
 
 **Ce qui a été fait pour économiser les quotas :** une seule écriture pour créer un salon, une seule écriture atomique par coup, pas de `onValue` sur toute la partie (on n'écoute que les *nouveaux* coups), aucune écoute sur la liste des salons, et le client se déconnecte proprement en quittant.
 
@@ -85,6 +90,7 @@ Rien n'est ouvert globalement : la racine est en `.read: false / .write: false`,
 - **Atomicité** : coup + compteur + tour sont écrits dans **un seul `update`** ; si une partie des règles échoue, rien n'est écrit.
 - **Résultat** : écrit **une seule fois** ; un abandon ne peut être déclaré que par celui qui abandonne (il perd) ; « adversaire absent » exige que la **date de déconnexion écrite par le serveur** date de plus de 25 s.
 - **Pseudos** : 1 à 20 caractères, sans `<` ni `>`, modifiables uniquement par leur propriétaire ; affichés avec `textContent` (pas d'injection HTML).
+- **Chat** : chaque joueur n'écrit que dans **son** dossier (`chat/p1` ou `chat/p2`) — impossible de parler à la place de l'autre ; un message n'est écrit qu'**une fois** (pas de modification ni d'effacement) ; texte de 1 à 300 caractères, numéro de 0 à 99 (donc 100 messages max par joueur, et un spammeur ne peut pas « remplir » le dossier de l'autre) ; l'heure est celle du **serveur** ; refusé tant que les deux places ne sont pas prises et après 24 h ; lecture réservée aux deux joueurs. Les messages sont affichés avec `textContent` : du HTML tapé dans le chat s'affiche tel quel, il n'est jamais exécuté.
 - **Pendu / Mastermind** : les coups sont refusés tant que le maître n'a pas publié l'empreinte de son secret ; l'empreinte ne s'écrit qu'**une fois**, par le maître, avant le premier coup ; le secret ne peut être révélé qu'**après** la fin, une seule fois, par le maître.
 - **Aucun secret d'administration dans le site.** Le seul secret du projet (compte de service pour le nettoyage, §7) vit dans les *Secrets GitHub*.
 
@@ -99,6 +105,7 @@ Les règles Firebase ne savent pas jouer aux échecs. **La légalité d'un coup 
 | **Pendu / Mastermind** : le maître **ment** sur ses réponses | Il publie d'abord une empreinte SHA-256 de son secret. En direct, une réponse **impossible** (aucun code ne la produit, masque qui réutilise une position…) le disqualifie. À la fin, le secret est révélé et **chaque réponse est revérifiée** ; mensonge ou empreinte différente ⇒ avertissement affiché | Un mensonge *cohérent* (qui reste possible pour un autre code) **n'est découvert qu'à la fin** — le résultat est déjà enregistré, le score déjà compté ; on affiche seulement un avertissement « ne compte pas cette partie ». Un maître peut aussi **ne jamais révéler** son secret |
 | Un joueur **ne joue plus** mais reste connecté | Aucune | Il n'y a **pas de chronomètre de coup** : l'adversaire peut seulement quitter |
 | **Spam** : quelqu'un crée des milliers de salons | Un salon ≈ 0,5 Ko, expiration à 24 h, nettoyage facultatif (§7) | Les règles ne peuvent pas limiter un débit. Pour te protéger vraiment : **Firebase App Check** + alertes de quota |
+| **Chat** : un joueur envoie beaucoup de messages ou des insultes | Limites de taille (300 car.) et de nombre (100 / joueur), 1 message / 0,7 s côté navigateur, chat réservé aux 2 joueurs du salon | Les règles ne peuvent pas limiter un **débit** (le plafond de 100 messages se consomme vite) et il n'y a ni modération ni bouton « bloquer » : le seul recours est de quitter le salon. Les messages sont stockés dans ta base pendant la vie du salon et **tu peux les lire dans la console Firebase** : ne les présente pas comme privés |
 | Quelqu'un **lit un salon libre** dont il connaît le code | Code de 60 bits non devinable ; dès que les 2 places sont prises, lecture réservée aux joueurs | Celui qui reçoit ton lien peut regarder (et prendre la 2ᵉ place) : n'envoie le lien qu'à ton adversaire |
 | **Identité** : un compte anonyme est lié au navigateur | Pas d'e-mail, pas de mot de passe | Vider les données du site = nouvelle identité (la place dans un salon en cours est perdue). Les **scores sont locaux** (`localStorage`) et modifiables par leur propriétaire |
 
@@ -118,6 +125,13 @@ Tout a été testé automatiquement dans un environnement sans navigateur réel 
 - **Moteur en ligne** : 79 tests avec un faux Firebase en mémoire qui **applique les vraies règles** (concurrence, déconnexions, reprise, revanche…).
 - **Chaque page de jeu** : tests dans de vraies pages chargées dans deux « navigateurs » simulés (jsdom) : solo inchangé, création/rejoindre/jouer/finir/revanche/quitter, tricheurs.
 - **Moteur d'échecs** : 7 positions de référence du *perft* (comptage exact des coups légaux), mat, pat, matériel insuffisant.
+
+**Ajout du chat, des prises et du journal (décembre 2026)** — vérifié ainsi :
+
+- **Règles** : 54 tests Targaryen (écrire dans le dossier de l'autre, 3ᵉ compte, message vide / de 301 caractères / sans heure serveur / n°100, modifier ou effacer un message, salon à un seul joueur, salon expiré, création avec un chat pré-rempli, lecture par un tiers…) **+ comparaison avec les anciennes règles** : tout ce qui n'est pas le chat donne exactement le même résultat qu'avant. **9 « mutations »** (on casse une règle du chat) : les 9 sont détectées.
+- **Pages dans jsdom, avec un faux Firebase qui applique ces vraies règles** : 89 vérifications — roque, promotion avec prise et échec, prise en passant, échec et mat, rafle de 2 pions, dame prise, bots, deux joueurs en ligne (journal identique des deux côtés, cartes retournées pour les Noirs, pseudo changé en direct), chat (envoi, non lus, ordre, HTML injecté, message de 450 caractères, limite de 100, anti-rafale), **rechargement de la page** (journal, prises et chat reconstruits), Puissance 4, et le cas « règles pas encore republiées ».
+- **Rendu** : captures d'écran dans un vrai Chromium (ordinateur et téléphone) pour la mise en page.
+- Ce qui n'a **pas** été fait : un test avec le vrai Firebase, avec deux vrais appareils et un vrai réseau (même réserve que ci-dessous).
 
 **À savoir honnêtement :** l'émulateur officiel de Firebase n'a pas pu être téléchargé dans l'environnement de développement (réseau filtré). Les règles ont donc été validées avec Targaryen, **pas** avec l'émulateur ni le vrai service. Avant de compter dessus, refais une vérification chez toi :
 
@@ -173,4 +187,7 @@ rooms/<12 car.>/
   result      { winner:"p1"|"p2"|"draw", reason:"rules"|"forfeit"|"timeout"|"illegal", by }   (écrit une seule fois)
   commit      { h: SHA-256(sel:secret), len }     reveal { w: secret, s: sel }   (Pendu / Mastermind)
   nextRoom    code du salon de revanche
+  chat/p1|p2/<n>   { t: "texte (≤ 300 car.)", ts: heure serveur }     n = 0…99, un dossier par joueur, écrit une seule fois
 ```
+
+Les pièces prises et le journal des Échecs / Dames **ne sont pas dans la base** : ils se déduisent des coups (`moves/…`) que chaque navigateur rejoue.
