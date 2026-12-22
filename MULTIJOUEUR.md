@@ -11,6 +11,23 @@ Jouer à distance sur **GitHub Pages**, avec **Firebase Realtime Database** + **
 
 ---
 
+## 0. Nouveautés : 2 à 5 joueurs et bataille navale
+
+**⚠ Republie `database.rules.json` dans Firebase** (Realtime Database → Règles → coller → Publier), sinon les nouveaux jeux sont refusés.
+
+Nouveaux fichiers : `bataille.html`, `colonnes.html`, `couleurs.html`. Modifiés : `multiplayer.js`, `multiplayer.css`, `database.rules.json`, `index.html` et le menu de toutes les pages.
+
+- **Colonnes** et **Couleurs** (2 à 5 joueurs) : l'hôte choisit le nombre de places ; la partie démarre quand le salon est plein. Si quelqu'un quitte, est absent ou envoie un coup illégal, la partie est **interrompue** : pas de vainqueur, pas de score.
+- **Bataille navale** (2 joueurs) : chaque flotte est engagée (`sec/p1`, `sec/p2` : empreinte SHA-256) avant le premier tir, puis révélée (`rev/…`) et vérifiée à la fin.
+
+**Limites à connaître**
+
+- Jeux de cartes : tout le tirage vient de la graine `opts.seed`, lisible par les joueurs. Quelqu'un qui ouvre les outils de développement peut **voir les cartes des autres et la pioche**. À réserver aux parties entre amis.
+- Bataille navale : une réponse mensongère n'est détectée **qu'à la fin**, et le résultat n'est pas inversé. Un menteur peut aussi bloquer la partie (plus de réponse) : abandonner compte alors comme une défaite, mais la vérification des flottes a lieu quand même si l'adversaire reste connecté.
+- Les salons à plusieurs consomment plus de quota (chaque coup est envoyé à 5 joueurs au lieu de 2).
+
+**Testé** avec un faux Firebase qui applique les vraies règles (Targaryen) et des pages simulées. **Pas testé** : le vrai Firebase et de vrais téléphones.
+
 ## 1. Fichiers à mettre dans ton dépôt GitHub
 
 | Fichier | Rôle |
@@ -191,3 +208,12 @@ rooms/<12 car.>/
 ```
 
 Les pièces prises et le journal des Échecs / Dames **ne sont pas dans la base** : ils se déduisent des coups (`moves/…`) que chaque navigateur rejoue.
+
+### Ajouts (2 à 5 joueurs et bataille navale)
+
+- `players/p1…p5`, `turn` et `result.winner` peuvent valoir `p1` à `p5` ; `max` (2 à 5) n'existe que pour `colonnes` et `couleurs`.
+- `opts.seed` : graine du mélange des cartes. `opts.goal` : réglage de fin de partie.
+- `moves/<n>/d` : `{s, k}` (Colonnes), `{c}` ou `{p}` (Couleurs), `{c}` tir puis `{a: 'm' | 'h' | 'k0'…'k4'}` réponse (bataille navale).
+- `sec/p1`, `sec/p2` : empreintes des flottes. `rev/p1`, `rev/p2` : grille et sel révélés à la fin.
+- `chat/p1…p5/<n>` : messages de chaque joueur.
+- Les sections ci-dessus qui parlent de « 2 joueurs » concernent les jeux en duel.

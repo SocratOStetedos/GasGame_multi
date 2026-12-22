@@ -5,6 +5,7 @@
    ===================================================================== */
 
 body.gasmp-on { padding-bottom: 150px; }
+body.gasmp-on:has(.gasmp-bar.party) { padding-bottom: 175px; }
 
 /* ── Fenêtre "Jouer en ligne" ── */
 .gasmp-modal {
@@ -187,9 +188,20 @@ body.gasmp-on { padding-bottom: 150px; }
 @media (max-width: 520px) {
   .gasmp-name { width: 100px; }
   body.gasmp-on { padding-bottom: 190px; }
+  body.gasmp-on:has(.gasmp-bar.party) { padding-bottom: 235px; }
   .gasmp-toasts { bottom: 205px; }
   .gasmp-chat { right: 14px; left: 14px; width: auto; }
 }
+
+/* ── Jeux à 2-5 joueurs : une pastille par place, le joueur qui a la main est souligné ── */
+select.gasmp-input { appearance: none; -webkit-appearance: none; cursor: pointer; padding-right: 30px;
+  background: #000 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%2300ff88' stroke-width='2'/%3E%3C/svg%3E") no-repeat right 12px center; }
+.gasmp-chips { gap: 6px 10px; }
+.gasmp-chips .gasmp-player { padding: 3px 8px; border: 1px solid var(--border, #0f2a1c); border-radius: 14px; font-size: .88rem; background: rgba(0, 255, 136, .03); }
+.gasmp-chips .gasmp-player.me { border-color: rgba(0, 255, 136, .45); }
+.gasmp-chips .gasmp-player.turn { border-color: var(--green, #00ff88); box-shadow: 0 0 10px rgba(0, 255, 136, .35); }
+.gasmp-chips .gasmp-name { width: 96px; }
+.gasmp-bar.party .gasmp-oppname { max-width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* ── Pendant une partie en ligne, on masque les réglages du solo (bot, score local, nouvelle partie…) ── */
 body.gasmp-on .solo-only { display: none !important; }

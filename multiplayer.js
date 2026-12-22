@@ -8,13 +8,14 @@
    100 % hors-ligne et inchangées.
 
    Principe : une partie = un "salon" (room) dans la base.
-     rooms/<code>/players/{p1,p2}   les 2 places (uid anonyme + pseudo)
+     rooms/<code>/players/{p1..p5}  les places (uid anonyme + pseudo) : 2 pour un duel, 2 à 5 pour un jeu à plusieurs ("max")
      rooms/<code>/moves/<n>         journal des coups (jamais modifié)
      rooms/<code>/turn, moveCount   à qui de jouer, nombre de coups
      rooms/<code>/result            fin de partie (écrit une seule fois)
-     rooms/<code>/chat/{p1,p2}/<n>  messages du chat : chacun n'écrit QUE dans son dossier
-   Les deux navigateurs rejouent le même journal avec les mêmes règles de jeu :
-   chacun CONTRÔLE les coups de l'autre (voir "limites" dans MULTIJOUEUR.md).
+     rooms/<code>/chat/{p1..p5}/<n> messages du chat : chacun n'écrit QUE dans son dossier
+     rooms/<code>/sec, rev          (bataille navale) empreinte de la flotte, puis révélation en fin de partie
+   Tous les navigateurs rejouent le même journal avec les mêmes règles de jeu :
+   chacun CONTRÔLE les coups des autres (voir "limites" dans MULTIJOUEUR.md).
 
    Chaque page de jeu fournit un "adaptateur" (voir GasMP.register).
    ===================================================================== */
@@ -31,8 +32,9 @@ const CLAIM_AFTER = 30000;                                    // adversaire hors
 const CHAT_MAX = 300;                                         // caractères par message (les règles Firebase imposent la même limite)
 const CHAT_LIMIT = 100;                                       // messages par joueur et par salon (idem dans les règles : n < 100)
 const CHAT_GAP = 700;                                         // délai minimum entre deux messages (ms), côté navigateur
-const PAGES = { connect4: 'puissance4.html', chess: 'echecs_dames.html', checkers: 'echecs_dames.html', morpion: 'morpion.html', pendu: 'pendu.html', mastermind: 'mastermind.html' };
-const LABELS = { connect4: 'Puissance 4', chess: 'Échecs', checkers: 'Dames', morpion: 'Morpion', pendu: 'Pendu', mastermind: 'Mastermind' };
+const PAGES = { connect4: 'puissance4.html', chess: 'echecs_dames.html', checkers: 'echecs_dames.html', morpion: 'morpion.html', pendu: 'pendu.html', mastermind: 'mastermind.html', bataille: 'bataille.html', colonnes: 'colonnes.html', couleurs: 'couleurs.html' };
+const LABELS = { connect4: 'Puissance 4', chess: 'Échecs', checkers: 'Dames', morpion: 'Morpion', pendu: 'Pendu', mastermind: 'Mastermind', bataille: 'Bataille navale', colonnes: 'Colonnes', couleurs: 'Couleurs' };
+const MAX_SEATS = 5;                                          // jeux à plusieurs : 2 à 5 joueurs (les règles Firebase imposent la même limite)
 
 /* ───────────── État global ───────────── */
 let sdk = null, db = null, user = null, ready = null;
@@ -190,7 +192,7 @@ function ensureReady() {
 const ref = (T, path) => sdk.ref(db, 'rooms/' + T.id + (path ? '/' + path : ''));
 
 /* ───────────── Création / jonction d'un salon ───────────── */
-async function createRoom(game, seat, first, opts) {
+async function createRoom(game, seat, first, opts, max) {
   await ensureReady();
   for (let i = 0; i < 4; i++) {
     const id = newRoomId(), me = 'p' + seat;
@@ -199,6 +201,7 @@ async function createRoom(game, seat, first, opts) {
       players: { [me]: { uid: user.uid, name: getName() } },
       presence: { [me]: true }
     };
+    if (max) room.max = max;                                                // uniquement pour les jeux à plusieurs (absent = duel à 2)
     if (opts && Object.keys(opts).length) room.opts = opts;
     try { await sdk.set(sdk.ref(db, 'rooms/' + id), room); return id; }   // une seule écriture : le salon naît d'un coup
     catch (e) { if (!isDenied(e) || i === 3) throw e; }                   // collision d'identifiant (quasi impossible) : on retente
@@ -218,14 +221,16 @@ async function joinRoom(id, isKnown) {
     throw ge;                                                              // la fenêtre de salon redirige alors vers la bonne page
   }
   const players = room.players || {};
-  const mine = ['p1', 'p2'].find(k => players[k] && players[k].uid === user.uid);
+  const max = room.max || 2;
+  const mine = Object.keys(players).find(k => /^p[1-5]$/.test(k) && players[k] && players[k].uid === user.uid);
   if (typeof room.createdAt === 'number' && serverNow() > room.createdAt + ROOM_TTL && !room.result) {
     throw new GErr('expired', 'Ce salon a expiré (24 h sans fin de partie).');
   }
   if (mine) return { room, seat: Number(mine[1]), resumed: true };         // reprise après rechargement / changement d'onglet
   if (room.result) throw new GErr('finished', 'Cette partie est déjà terminée.');
-  const free = !players.p1 ? 1 : !players.p2 ? 2 : 0;
-  if (!free) throw new GErr('full', 'Ce salon est déjà complet (2 joueurs).');
+  let free = 0;
+  for (let k = 1; k <= max && !free; k++) if (!players['p' + k]) free = k;
+  if (!free) throw new GErr('full', 'Ce salon est déjà complet (' + max + ' joueurs).');
   let r;
   try {
     // Transaction : si deux personnes cliquent en même temps, une seule obtient la place.
@@ -239,20 +244,34 @@ async function joinRoom(id, isKnown) {
 /* ───────────── Session de jeu ───────────── */
 const nm = (T, k) => T.names[k] || ('Joueur ' + k);
 const seatKey = k => 'p' + k;
-const ctxOf = T => ({ seat: T.seat, id: T.id, game: T.game, opts: T.opts, name: k => nm(T, k) });
+const seatNo = k => (typeof k === 'string' && /^p[1-5]$/.test(k)) ? Number(k[1]) : 0;                       // 'p3' -> 3 (0 si invalide)
+const seatsOf = T => { const a = []; for (let k = 1; k <= T.max; k++) a.push(k); return a; };               // [1..max]
+const othersOf = T => seatsOf(T).filter(k => k !== T.seat);
+const allSeated = T => seatsOf(T).every(k => T.seated[k]);
+const seatedCount = T => seatsOf(T).filter(k => T.seated[k]).length;
+const ctxOf = T => ({ seat: T.seat, id: T.id, game: T.game, opts: T.opts, max: T.max, party: T.party, name: k => nm(T, k) });
+// joueur qui a la main après un coup : l'adaptateur peut imposer "next" ; sinon duel = l'autre joueur, jeu à plusieurs = place suivante
+function nextAfter(T, by, out) {
+  const n = out && out.next;
+  if (Number.isInteger(n) && n >= 1 && n <= T.max) return n;
+  return T.party ? (by % T.max) + 1 : 3 - by;
+}
 
-async function enter(game, id, seat) {
+async function enter(game, id, seat, max) {
   const cfg = games[game], ad = cfg.adapter;
   const T = {
     id, seat, game, ad, cfg, opts: {},
+    max: max || 2, party: !!cfg.party,                                       // nombre de places ; jeu à plusieurs = fin "interrompue" possible, pas de forfait
     over: false, result: null, left: false,
     applied: 0, turn: ad.first || 1,
-    names: { 1: '', 2: '' }, seated: { 1: false, 2: false }, present: { 1: false, 2: false }, lastSeen: { 1: 0, 2: 0 }, warn: '',
+    names: {}, seated: {}, present: {}, lastSeen: {}, warn: '',
     synced: false, pending: new Map(), optimistic: new Set(),
     offs: [], timers: [], nextRoom: null, offlineSince: 0,
     commit: null, revealed: null, remoteResult: null, roomTurn: null, turnStrikes: 0, inflight: 0, ready: false, seenCommit: '', seenReveal: '',
+    sec: {}, rev: {}, seenSec: {}, seenRev: {},
     chat: [], chatKeys: new Set(), chatInit: false, chatSeen: 0, chatOpen: false, chatNext: 0, chatLast: 0
   };
+  for (let k = 1; k <= T.max; k++) { T.names[k] = ''; T.seated[k] = false; T.present[k] = false; T.lastSeen[k] = 0; }
   S = T;
   if (cfg.onEnter) cfg.onEnter();
   document.body.classList.add('gasmp-on');
@@ -263,6 +282,7 @@ async function enter(game, id, seat) {
     const room = snap.val();
     T.opts = room.opts || {};
     T.commit = room.commit || null; T.revealed = room.reveal || null;
+    T.sec = room.sec || {}; T.rev = room.rev || {};
     T.remoteResult = room.result || null; T.roomTurn = room.turn || null;
     T.nextRoom = room.nextRoom || null;
     applyPlayers(T, room.players);
@@ -275,10 +295,11 @@ async function enter(game, id, seat) {
     if (T.remoteResult && !T.over) handleRemoteResult(T, T.remoteResult);
     if (T.over && !T.remoteResult && T.result && /^(rules|illegal)$/.test(T.result.reason)) claimResult(T, T.result);
     if (T.over && T.revealed) forwardReveal(T);
+    if (T.over) forwardRevs(T);
     attach(T);
     try { localStorage.setItem('gasmp_last', JSON.stringify({ game, id })); } catch (e) {}
     if (!T.over) { ad.onTurn && ad.onTurn(T.turn); ad.onIdle && ad.onIdle(); }
-    if (T.seated[1] && T.seated[2] && !T.ready) { T.ready = true; ad.onReady && ad.onReady(); }
+    if (allSeated(T) && !T.ready) { T.ready = true; ad.onReady && ad.onReady(); }
     render();
   } catch (e) {
     console.warn(e);
@@ -292,6 +313,8 @@ function resetAdapter(T) {
   T.pending.clear(); T.optimistic.clear();
   T.ad.reset(ctxOf(T));
   if (T.commit) { T.seenCommit = JSON.stringify(T.commit); T.ad.onCommit && T.ad.onCommit(T.commit); }
+  T.seenSec = {}; T.seenRev = {};
+  forwardSecrets(T);                                                         // engagements déjà présents (reprise après rechargement)
 }
 function loadMoves(T, moves) {
   const arr = moves ? Object.values(moves).filter(m => m && typeof m.n === 'number') : [];
@@ -300,7 +323,7 @@ function loadMoves(T, moves) {
 
 function applyPlayers(T, players) {
   players = players || {};
-  for (const k of [1, 2]) {
+  for (const k of seatsOf(T)) {
     const p = players[seatKey(k)];
     T.seated[k] = !!p;
     T.names[k] = p ? (cleanName(p.name) || 'Joueur ' + k) : '';
@@ -309,13 +332,14 @@ function applyPlayers(T, players) {
 // présence : true = en ligne ; un nombre = date (écrite par le SERVEUR) de la dernière déconnexion
 function applyPresence(T, v) {
   v = v || {};
-  for (const k of [1, 2]) {
+  for (const k of seatsOf(T)) {
     const x = v['p' + k];
     T.present[k] = x === true;
     T.lastSeen[k] = typeof x === 'number' ? x : 0;
   }
-  const opp = 3 - T.seat;
-  T.offlineSince = (T.seated[opp] && !T.present[opp]) ? (T.lastSeen[opp] || T.offlineSince || serverNow()) : 0;
+  // depuis quand (au plus tôt) un autre joueur est-il hors-ligne ? 0 = tout le monde est là
+  const since = othersOf(T).filter(k => T.seated[k] && !T.present[k]).map(k => T.lastSeen[k] || T.offlineSince || serverNow());
+  T.offlineSince = since.length ? Math.min(...since) : 0;
 }
 
 function bindPresence(T) {
@@ -337,7 +361,7 @@ function attach(T) {
   on('players', v => {
     applyPlayers(T, v);
     T.ad.onNames && T.ad.onNames();
-    if (T.seated[1] && T.seated[2] && !T.ready) { T.ready = true; T.ad.onReady && T.ad.onReady(); if (T.synced && !T.over) { T.ad.onTurn && T.ad.onTurn(T.turn); T.ad.onIdle && T.ad.onIdle(); } }
+    if (allSeated(T) && !T.ready) { T.ready = true; T.ad.onReady && T.ad.onReady(); if (T.synced && !T.over) { T.ad.onTurn && T.ad.onTurn(T.turn); T.ad.onIdle && T.ad.onIdle(); } }
     render();
     renderChat(T);                                                          // un pseudo a pu changer : les messages l'affichent
   });
@@ -359,6 +383,8 @@ function attach(T) {
     render();
   });
   on('reveal', v => { if (!v) return; T.revealed = v; if (T.over) forwardReveal(T); });
+  on('sec', v => { if (!v) return; T.sec = v; forwardSecrets(T); render(); });                       // bataille navale : engagements des flottes
+  on('rev', v => { if (!v) return; T.rev = v; if (T.over) forwardRevs(T); });                       // … et révélations (une fois la partie finie)
   // Nouveaux coups : les anciens sont ignorés (déjà joués grâce au get() initial)
   const off = sdk.onChildAdded(ref(T, 'moves'), snap => {
     if (S !== T || T.left) return;
@@ -385,6 +411,27 @@ function forwardReveal(T) {
   T.seenReveal = j;
   try { T.ad.onReveal && T.ad.onReveal(T.revealed); } catch (e) { console.error(e); }
 }
+// Secrets par joueur (bataille navale) : l'adaptateur reçoit chaque engagement / révélation une seule fois
+function forwardSecrets(T) {
+  for (const k of [1, 2]) {
+    const c = T.sec && T.sec[seatKey(k)];
+    if (!c) continue;
+    const j = JSON.stringify(c);
+    if (T.seenSec[k] === j) continue;
+    T.seenSec[k] = j;
+    try { T.ad.onSecret && T.ad.onSecret(k, c); } catch (e) { console.error(e); }
+  }
+}
+function forwardRevs(T) {
+  for (const k of [1, 2]) {
+    const r = T.rev && T.rev[seatKey(k)];
+    if (!r) continue;
+    const j = JSON.stringify(r);
+    if (T.seenRev[k] === j) continue;
+    T.seenRev[k] = j;
+    try { T.ad.onSecretReveal && T.ad.onSecretReveal(k, r); } catch (e) { console.error(e); }
+  }
+}
 
 /* ───────────── Rejeu des coups ───────────── */
 function drain(T) {
@@ -392,15 +439,15 @@ function drain(T) {
     const m = T.pending.get(T.applied);
     T.pending.delete(T.applied);
     if (T.over) { T.applied++; continue; }                                // coups après la fin : ignorés
-    const by = m.by === 'p1' ? 1 : m.by === 'p2' ? 2 : 0;
+    const by = seatNo(m.by) <= T.max ? seatNo(m.by) : 0;
     let legal = false;
     try { legal = by === T.turn && T.ad.isLegal(m.d || {}, by); } catch (e) { legal = false; }
     if (!legal) { T.applied++; cheat(T, 'Coup refusé par les règles', by); return; }
     let out;
     try { out = T.ad.applyMove(m.d || {}, by); } catch (e) { console.error(e); T.applied++; cheat(T, 'Coup invalide', by); return; }
     T.applied++;
-    T.turn = 3 - by;                                                      // le tour passe TOUJOURS à l'autre joueur (les règles Firebase l'imposent)
-    if (out.result) finish(T, { winner: out.result.winner, reason: 'rules' }, true);
+    T.turn = nextAfter(T, by, out);                                       // duel : toujours l'autre joueur (imposé par les règles Firebase) ; jeu à plusieurs : "next" de l'adaptateur
+    if (out.result) finish(T, { winner: out.result.winner, reason: 'rules', ranking: out.result.ranking }, true);
     try { T.ad.afterApply && T.ad.afterApply(m.d, by, out); } catch (e) { console.error(e); }
   }
   if (T.synced) {
@@ -426,6 +473,11 @@ function scheduleTurnCheck(T) {
 
 function cheat(T, why, by) {
   if (T.over) return;
+  if (T.party) {                                                            // jeu à plusieurs : pas de "disqualification" (trop facile à retourner contre un innocent) → partie interrompue, sans score
+    toast('⚠ ' + why + (by === T.seat ? ' (ton coup)' : ' (' + (by ? nm(T, by) : 'un joueur') + ')') + ' : partie interrompue.', 'err');
+    finish(T, { winner: 0, reason: 'illegal', by: by }, true);
+    return;
+  }
   if (by === T.seat) {                                                      // c'est NOTRE propre coup qui est invalide (bug ou client modifié) :
     toast('⚠ ' + why + ' : ton coup n’est pas valide, partie perdue.', 'err');   // on ne se déclare jamais vainqueur, on perd
     finish(T, { winner: 3 - T.seat, reason: 'forfeit' }, true);
@@ -457,7 +509,7 @@ async function resync(T) {
 
 /* ───────────── Envoi d'un coup ───────────── */
 function canPlayT(T) {
-  return !!(T && !T.left && T.synced && !T.over && T.seated[1] && T.seated[2] && T.turn === T.seat && (!T.ad.canPlay || T.ad.canPlay()));
+  return !!(T && !T.left && T.synced && !T.over && allSeated(T) && T.turn === T.seat && (!T.ad.canPlay || T.ad.canPlay()));
 }
 
 async function send(d) {
@@ -470,9 +522,9 @@ async function send(d) {
   let out;
   try { out = T.ad.applyMove(d, T.seat); }                                  // on joue tout de suite chez nous (fluide)
   catch (e) { console.error(e); return false; }
-  const nextSeat = 3 - T.seat;
+  const nextSeat = nextAfter(T, T.seat, out);
   T.applied = idx + 1; T.optimistic.add(idx); T.turn = nextSeat;
-  if (out.result) finish(T, { winner: out.result.winner, reason: 'rules' }, false);   // le résultat est écrit APRÈS le coup
+  if (out.result) finish(T, { winner: out.result.winner, reason: 'rules', ranking: out.result.ranking }, false);   // le résultat est écrit APRÈS le coup
   const b = 'rooms/' + T.id + '/', upd = {};
   upd[b + 'moves/' + idx] = { n: idx, by: seatKey(T.seat), d: d };
   upd[b + 'moveCount'] = idx + 1;
@@ -496,24 +548,35 @@ async function send(d) {
 
 /* ───────────── Fin de partie ───────────── */
 const winnerKey = w => w === 0 || w === 'draw' ? 'draw' : seatKey(w);
-const winnerSeat = k => k === 'p1' ? 1 : k === 'p2' ? 2 : 0;
+const winnerSeat = k => seatNo(k);                                           // 'draw' / valeur invalide -> 0
+const NO_SCORE = /^(abort|illegal|timeout|disputed)$/;                      // jeu à plusieurs : une partie interrompue ne compte pas
+
+function textOf(T, r) {
+  const rr = Object.assign({ seat: T.seat }, r);
+  let custom = '';
+  try { custom = T.ad.endText ? T.ad.endText(rr, ctxOf(T)) : ''; } catch (e) { console.error(e); }
+  return custom || endText(rr, T);
+}
 
 function finish(T, r, claim) {
   if (T.over) return;
   T.over = true; T.result = r;
-  const fresh = r.disputed ? false : markScored(T.id);                      // une partie contestée n'est jamais comptée
+  const countable = !r.disputed && !(T.party && NO_SCORE.test(r.reason));
+  const fresh = countable ? markScored(T.id) : false;                       // une partie contestée / interrompue n'est jamais comptée
   if (fresh) bumpScore(T.game, r.winner === 0 ? 'd' : r.winner === T.seat ? 'w' : 'l');
-  try { T.ad.onEnd(Object.assign({}, r, { seat: T.seat, fresh, replay: !T.synced, text: endText(Object.assign({ seat: T.seat }, r)), names: { 1: nm(T, 1), 2: nm(T, 2) } })); }
+  const names = {}; seatsOf(T).forEach(k => { names[k] = nm(T, k); });
+  try { T.ad.onEnd(Object.assign({}, r, { seat: T.seat, fresh, replay: !T.synced, text: textOf(T, r), names })); }
   catch (e) { console.error(e); }
   if (claim && T.synced !== false) claimResult(T, r);
   if (T.revealed) forwardReveal(T);
+  forwardRevs(T);
   render();
 }
 
 // Transaction : le résultat n'est écrit qu'une seule fois, même si les deux navigateurs le détectent en même temps.
 async function claimResult(T, r) {
   if (T.remoteResult) return;
-  const val = { winner: winnerKey(r.winner), reason: r.reason, by: seatKey(T.seat) };
+  const val = { winner: winnerKey(r.winner), reason: r.reason === 'disputed' ? 'abort' : r.reason, by: seatKey(T.seat) };
   try { await sdk.runTransaction(ref(T, 'result'), cur => cur === null ? val : undefined); }
   catch (e) { if (!isDenied(e)) console.warn(e); else if (r.reason === 'timeout') toast('L’adversaire s’est reconnecté : réclamation refusée.', 'err'); }
 }
@@ -523,9 +586,9 @@ async function claimResult(T, r) {
    on ne les croit que si NOTRE propre rejeu du journal des coups arrive à la même conclusion. */
 function handleRemoteResult(T, v, attempt) {
   const w = winnerSeat(v.winner);
-  if (v.reason === 'forfeit' || v.reason === 'timeout') { finish(T, { winner: w, reason: v.reason }, false); return; }
+  if (v.reason === 'forfeit' || v.reason === 'timeout' || v.reason === 'abort') { finish(T, { winner: w, reason: v.reason, by: seatNo(v.by) }, false); return; }
   if (T.over) {
-    if (!T.result.disputed && T.result.winner !== w) toast('⚠ L’adversaire a déclaré un autre résultat que celui calculé ici : ton rejeu des règles fait foi.', 'err');
+    if (!T.result.disputed && T.result.winner !== w) toast('⚠ ' + (T.party ? 'Un joueur' : 'L’adversaire') + ' a déclaré un autre résultat que celui calculé ici : ton rejeu des règles fait foi.', 'err');
     return;
   }
   attempt = attempt || 0;
@@ -539,9 +602,13 @@ function handleRemoteResult(T, v, attempt) {
 }
 
 // texte de fin de partie, identique pour tous les jeux
-function endText(r) {
+function endText(r, T) {
   if (!r) return 'Partie terminée';
   if (r.disputed) return '⚠ Résultat contesté — partie annulée';
+  const who = T && r.by ? ' par ' + nm(T, r.by) : '';
+  if (r.reason === 'abort') return '⛔ Partie interrompue' + who;
+  if (T && T.party && r.reason === 'illegal') return '⛔ Partie interrompue (coup illégal' + who + ')';
+  if (T && T.party && r.reason === 'timeout') return '⛔ Partie interrompue (joueur absent)';
   if (r.winner === 0) return '🤝 Match nul';
   const won = r.winner === r.seat;
   let t = won ? '🏆 Victoire !' : '💀 Défaite';
@@ -558,11 +625,11 @@ function warn(msg) {
 async function claimTimeout() {
   const T = S;
   if (!T || T.over) return;
-  const opp = 3 - T.seat;
-  if (!(T.seated[opp] && !T.present[opp])) { toast('L’adversaire est de retour.'); return; }
-  // Le serveur n'accepte cette réclamation que si SA présence est réellement "false" (voir les règles).
+  const away = othersOf(T).filter(k => T.seated[k] && !T.present[k]);
+  if (!away.length) { toast(T.party ? 'Tout le monde est de retour.' : 'L’adversaire est de retour.'); return; }
+  // Le serveur n'accepte cette réclamation que si la présence de l'absent est réellement périmée (voir les règles).
   // La fin de partie s'affiche quand le résultat revient de la base.
-  await claimResult(T, { winner: T.seat, reason: 'timeout' });
+  await claimResult(T, { winner: T.party ? 0 : T.seat, reason: 'timeout' });
 }
 
 /* ───────────── Quitter / revanche ───────────── */
@@ -570,8 +637,8 @@ async function leave(o) {
   o = o || {};
   const T = S;
   if (!T) return true;
-  if (o.confirm && !T.over && T.seated[1] && T.seated[2]) {
-    if (!window.confirm('Quitter la partie ? Tu perdras par abandon.')) return false;
+  if (o.confirm && !T.over && allSeated(T)) {
+    if (!window.confirm(T.party ? 'Quitter la partie ? Elle sera interrompue pour tous les joueurs.' : 'Quitter la partie ? Tu perdras par abandon.')) return false;
   }
   S = null; T.left = true;
   T.offs.forEach(f => { try { f(); } catch (e) {} });
@@ -579,18 +646,30 @@ async function leave(o) {
   clearTimeout(T.turnTimer); clearTimeout(T.disputeTimer); clearTimeout(T.peekTimer);
   try {
     if (sdk && db) {
-      const opp = 3 - T.seat;
-      let removed = false;
+      const opp = 3 - T.seat, others = othersOf(T);
+      let removed = false, vacated = false;
       try { await sdk.onDisconnect(T.presRef).cancel(); } catch (e) {}
-      if (!T.seated[1] || !T.seated[2]) {                                               // personne n'a rejoint : on supprime le salon
-        try { await sdk.remove(ref(T)); removed = true; } catch (e) { /* quelqu'un vient d'arriver : on ne supprime pas */ }
-      } else if (!T.over && !T.remoteResult) {                                          // partie en cours : quitter = abandon
-        if (markScored(T.id)) bumpScore(T.game, 'l');
-        await sdk.runTransaction(ref(T, 'result'), cur => cur === null ? { winner: winnerKey(opp), reason: 'forfeit', by: seatKey(T.seat) } : undefined);
-      } else if (T.lastSeen[opp] && serverNow() - T.lastSeen[opp] > 300000) {           // partie finie, adversaire parti depuis > 5 min : on range
+      if (!allSeated(T)) {                                                              // la partie n'a pas commencé (salle d'attente)
+        if (!others.some(k => T.seated[k])) {                                           // personne d'autre : on supprime le salon
+          try { await sdk.remove(ref(T)); removed = true; } catch (e) { /* quelqu'un vient d'arriver : on ne supprime pas */ }
+        }
+        if (!removed && T.party) {                                                      // jeu à plusieurs : on libère juste sa place pour qu'un autre la prenne
+          try {
+            await sdk.update(sdk.ref(db), { ['rooms/' + T.id + '/players/' + seatKey(T.seat)]: null, ['rooms/' + T.id + '/presence/' + seatKey(T.seat)]: null });
+            vacated = true;
+          } catch (e) { /* salle devenue pleine entre-temps : on reste, la partie sera interrompue */ }
+        }
+      } else if (!T.over && !T.remoteResult) {                                          // partie en cours
+        if (T.party) {                                                                  // jeu à plusieurs : quitter = interrompre (pas de score pour personne)
+          await sdk.runTransaction(ref(T, 'result'), cur => cur === null ? { winner: 'draw', reason: 'abort', by: seatKey(T.seat) } : undefined);
+        } else {                                                                        // duel : quitter = abandon
+          if (markScored(T.id)) bumpScore(T.game, 'l');
+          await sdk.runTransaction(ref(T, 'result'), cur => cur === null ? { winner: winnerKey(opp), reason: 'forfeit', by: seatKey(T.seat) } : undefined);
+        }
+      } else if (others.every(k => !T.seated[k] || (T.lastSeen[k] && serverNow() - T.lastSeen[k] > 300000))) {   // partie finie, tous les autres sont partis depuis > 5 min : on range
         try { await sdk.remove(ref(T)); removed = true; } catch (e) {}
       }
-      if (!removed && T.presRef) await sdk.set(T.presRef, sdk.serverTimestamp());
+      if (!removed && !vacated && T.presRef) await sdk.set(T.presRef, sdk.serverTimestamp());
     }
   } catch (e) { console.warn(e); }
   try { localStorage.removeItem('gasmp_last'); } catch (e) {}
@@ -606,8 +685,10 @@ async function rematch() {
   if (!T || !T.over) return;
   try {
     if (T.nextRoom) return await switchTo(T, T.nextRoom);
-    const mySeat = 3 - T.seat;                                              // on échange les places (couleurs / rôles)
-    const id = await createRoom(T.game, mySeat, T.ad.first || 1, T.opts);
+    // duel : on échange les places (couleurs / rôles) ; jeu à plusieurs : le créateur prend la place 1 et les autres le rejoignent
+    const mySeat = T.party ? 1 : 3 - T.seat;
+    const opts = T.ad.rematchOptions ? T.ad.rematchOptions(T.opts) : T.opts;   // ex. nouveau tirage des cartes
+    const id = await createRoom(T.game, mySeat, T.ad.first || 1, opts, T.party ? T.max : 0);
     const tx = await sdk.runTransaction(ref(T, 'nextRoom'), cur => cur === null ? id : undefined);
     if (tx.committed) { await switchTo(T, id, mySeat, true); }
     else {                                                                  // l'adversaire a proposé en même temps : on le suit
@@ -618,9 +699,10 @@ async function rematch() {
 }
 
 async function switchTo(T, newId, seat, created) {
+  let max = T.max;
   if (!created) {
     const r = await joinRoom(newId);
-    seat = r.seat;
+    seat = r.seat; max = r.room.max || 2;
   }
   S = null; T.left = true;
   T.offs.forEach(f => { try { f(); } catch (e) {} });
@@ -628,11 +710,11 @@ async function switchTo(T, newId, seat, created) {
   clearTimeout(T.turnTimer); clearTimeout(T.disputeTimer);
   try { if (T.presRef) { await sdk.onDisconnect(T.presRef).cancel(); await sdk.set(T.presRef, sdk.serverTimestamp()); } } catch (e) {}
   removeBar();
-  await enter(T.game, newId, seat);
+  await enter(T.game, newId, seat, max);
 }
 
 /* ───────────── Chat de partie ─────────────
-   Chaque joueur écrit dans SON dossier (chat/p1 ou chat/p2), messages n°0, 1, 2… :
+   Chaque joueur écrit dans SON dossier (chat/p1 … chat/p5), messages n°0, 1, 2… :
    pas de collision de numéros, et les règles Firebase interdisent d'écrire dans le dossier de l'autre,
    de modifier ou d'effacer un message déjà envoyé. On trie à l'affichage avec l'heure écrite par le SERVEUR.
    Le texte est affiché avec textContent (jamais en HTML) : pas d'injection possible. */
@@ -645,7 +727,7 @@ function hhmm(ts) {
 
 function applyChat(T, v) {
   const list = [];
-  for (const k of [1, 2]) {
+  for (const k of seatsOf(T)) {
     const box = v && v['p' + k];
     if (!box) continue;
     for (const n in box) {                                                   // Firebase renvoie parfois un tableau (clés 0,1,2…), parfois un objet
@@ -684,9 +766,9 @@ function renderChat(T) {
   q.chatBadge.hidden = !unread;
   q.chatBadge.textContent = unread > 9 ? '9+' : String(unread);
   q.chatBtn.classList.toggle('alert', unread > 0);
-  const can = T.seated[1] && T.seated[2];                                    // le chat s'ouvre quand les 2 joueurs sont là (idem dans les règles)
+  const can = allSeated(T);                                                  // le chat s'ouvre quand tous les joueurs sont là (idem dans les règles)
   q.chatIn.disabled = !can; q.chatSend.disabled = !can;
-  q.chatIn.placeholder = can ? 'Écris un message…' : 'En attente de l’adversaire…';
+  q.chatIn.placeholder = can ? 'Écris un message…' : (T.party ? 'En attente des autres joueurs…' : 'En attente de l’adversaire…');
   if (!T.chatOpen) return;
   const box = q.chatList, stick = box.scrollHeight - box.scrollTop - box.clientHeight < 60;
   box.textContent = '';
@@ -719,7 +801,7 @@ function sendChat(raw) {
   if (!T || T.left || !sdk) return null;
   const t = cleanChat(raw);
   if (!t) return null;
-  if (!(T.seated[1] && T.seated[2])) { toast('Le chat s’ouvre quand ton adversaire a rejoint.'); return null; }
+  if (!allSeated(T)) { toast(T.party ? 'Le chat s’ouvre quand tous les joueurs ont rejoint.' : 'Le chat s’ouvre quand ton adversaire a rejoint.'); return null; }
   const now = Date.now();
   if (now - T.chatLast < CHAT_GAP) { toast('Doucement 🙂 un message à la fois.'); return null; }
   const n = T.chatNext;
@@ -767,7 +849,7 @@ function buildBar(T) {
   q.oppTag = h('span', { class: 'gasmp-tag' });
   q.status = h('div', { class: 'gasmp-status' });
   q.score = h('span', { class: 'gasmp-score' });
-  q.claim = h('button', { class: 'gasmp-btn', type: 'button', onclick: claimTimeout, style: 'display:none' }, '🏁 Réclamer la victoire');
+  q.claim = h('button', { class: 'gasmp-btn', type: 'button', onclick: claimTimeout, style: 'display:none' }, T.party ? '⛔ Interrompre la partie' : '🏁 Réclamer la victoire');
   q.rematch = h('button', { class: 'gasmp-btn primary', type: 'button', onclick: rematch, style: 'display:none' }, '🔁 Revanche');
   q.quit = h('button', { class: 'gasmp-btn danger', type: 'button', onclick: () => leave({ confirm: true }) }, '⏻ Quitter');
   q.resetScore = h('button', { class: 'gasmp-btn ghost', type: 'button', title: 'Remettre le score en ligne à zéro', onclick: () => resetScore() }, '⟲');
@@ -788,14 +870,33 @@ function buildBar(T) {
     q.chatList,
     h('div', { class: 'gasmp-chat-form' }, q.chatIn, q.chatSend));
 
-  bar = h('div', { class: 'gasmp-bar', role: 'region', 'aria-label': 'Partie en ligne' },
-    h('div', { class: 'gasmp-line' },
-      h('span', { class: 'gasmp-badge' }, '🌐 EN LIGNE'),
-      h('span', null, 'Salon ', q.code), q.copyCode, q.copyLink),
-    h('div', { class: 'gasmp-line' },
+  // joueurs : duel = "moi VS adversaire" ; jeu à plusieurs = une pastille par place (la mienne contient mon pseudo modifiable)
+  let players;
+  if (T.party) {
+    q.chips = {};
+    players = h('div', { class: 'gasmp-line gasmp-chips' });
+    for (const k of seatsOf(T)) {
+      let chip;
+      if (k === T.seat) { chip = h('span', { class: 'gasmp-player me' }, q.meDot, q.meName, q.meTag); q.chips[k] = { wrap: chip }; }
+      else {
+        const dot = h('span', { class: 'gasmp-dot wait' }), name = h('span', { class: 'gasmp-oppname' }, 'En attente…'), tag = h('span', { class: 'gasmp-tag' });
+        chip = h('span', { class: 'gasmp-player' }, dot, name, tag);
+        q.chips[k] = { wrap: chip, dot, name, tag };
+      }
+      players.append(chip);
+    }
+  } else {
+    players = h('div', { class: 'gasmp-line' },
       h('span', { class: 'gasmp-player' }, q.meDot, q.meName, q.meTag),
       h('span', { class: 'gasmp-vs' }, 'VS'),
-      h('span', { class: 'gasmp-player' }, q.oppDot, q.oppName, q.oppTag)),
+      h('span', { class: 'gasmp-player' }, q.oppDot, q.oppName, q.oppTag));
+  }
+
+  bar = h('div', { class: 'gasmp-bar' + (T.party ? ' party' : ''), role: 'region', 'aria-label': 'Partie en ligne' },
+    h('div', { class: 'gasmp-line' },
+      h('span', { class: 'gasmp-badge' }, '🌐 EN LIGNE' + (T.party ? ' · ' + T.max + ' JOUEURS' : '')),
+      h('span', null, 'Salon ', q.code), q.copyCode, q.copyLink),
+    players,
     q.status,
     h('div', { class: 'gasmp-line' }, q.score, q.resetScore, q.chatBtn, q.claim, q.rematch, q.quit),
     q.chatPanel, q.chatPeek);
@@ -806,13 +907,22 @@ function buildBar(T) {
 }
 
 function resultText(T) {
-  return endText(T.result && Object.assign({ seat: T.seat }, T.result)) + (T.warn ? ' · ⚠ ' + T.warn : '');
+  return (T.result ? textOf(T, T.result) : 'Partie terminée') + (T.warn ? ' · ⚠ ' + T.warn : '');
 }
 
 function statusText(T) {
   const opp = 3 - T.seat;
   if (!connected) return '⚠ Connexion perdue… reconnexion automatique';
   if (T.over) return resultText(T);
+  if (T.party) {
+    if (!allSeated(T)) return '⏳ En attente de joueurs (' + seatedCount(T) + '/' + T.max + ') — partage le code ou le lien ; la partie démarre quand la salle est pleine';
+    if (!T.synced) return 'Synchronisation…';
+    const custom = T.ad.status && T.ad.status(T);
+    if (custom) return custom;
+    const away = othersOf(T).filter(k => T.seated[k] && !T.present[k]);
+    if (away.length) return '⚠ ' + away.map(k => nm(T, k)).join(', ') + (away.length > 1 ? ' sont hors-ligne…' : ' est hors-ligne…');
+    return T.turn === T.seat ? '▶ À toi de jouer' : '… Tour de ' + nm(T, T.turn);
+  }
   if (!T.seated[opp]) return '⏳ En attente d’un second joueur — partage le code ou le lien';
   if (!T.synced) return 'Synchronisation…';
   const custom = T.ad.status && T.ad.status(T);
@@ -828,15 +938,26 @@ function render() {
   q.meDot.className = 'gasmp-dot ' + (connected ? 'on' : 'off');
   if (document.activeElement !== q.meName && q.meName.value !== getName() && !T.nameEdited) q.meName.value = getName();
   q.meTag.textContent = L[T.seat] ? '(' + L[T.seat] + ')' : '';
-  q.oppDot.className = 'gasmp-dot ' + (!T.seated[opp] ? 'wait' : T.present[opp] ? 'on' : 'off');
-  q.oppName.textContent = T.seated[opp] ? nm(T, opp) : 'En attente…';
-  q.oppTag.textContent = T.seated[opp] && L[opp] ? '(' + L[opp] + ')' : '';
+  if (T.party) {
+    for (const k of othersOf(T)) {
+      const c = q.chips[k];
+      c.dot.className = 'gasmp-dot ' + (!T.seated[k] ? 'wait' : T.present[k] ? 'on' : 'off');
+      c.name.textContent = T.seated[k] ? nm(T, k) : 'Place libre…';
+      c.tag.textContent = T.seated[k] && L[k] ? '(' + L[k] + ')' : '';
+    }
+    const playing = allSeated(T) && !T.over && T.synced;
+    for (const k of seatsOf(T)) q.chips[k].wrap.classList.toggle('turn', playing && T.turn === k);   // soulignement du joueur qui a la main
+  } else {
+    q.oppDot.className = 'gasmp-dot ' + (!T.seated[opp] ? 'wait' : T.present[opp] ? 'on' : 'off');
+    q.oppName.textContent = T.seated[opp] ? nm(T, opp) : 'En attente…';
+    q.oppTag.textContent = T.seated[opp] && L[opp] ? '(' + L[opp] + ')' : '';
+  }
   q.status.textContent = statusText(T);
-  q.status.className = 'gasmp-status' + (!connected || (T.seated[opp] && !T.present[opp] && !T.over) ? ' warn' : '');
+  q.status.className = 'gasmp-status' + (!connected || (T.offlineSince && !T.over) ? ' warn' : '');
   const s = readScore(T.game);
   q.score.textContent = '';
   q.score.append('Score en ligne : ', h('b', null, s.w + ' V'), ' · ', h('b', null, s.l + ' D'), ' · ', h('b', null, s.d + ' N'));
-  q.claim.style.display = (!T.over && T.seated[opp] && !T.present[opp] && T.offlineSince && serverNow() - T.offlineSince > CLAIM_AFTER) ? '' : 'none';
+  q.claim.style.display = (!T.over && allSeated(T) && T.offlineSince && serverNow() - T.offlineSince > CLAIM_AFTER) ? '' : 'none';
   q.rematch.style.display = T.over ? '' : 'none';
   q.rematch.textContent = T.nextRoom ? '🔁 Rejoindre la revanche' : '🔁 Revanche';
 }
@@ -862,10 +983,17 @@ function openLobby(game, o) {
   const nameIn = h('input', { class: 'gasmp-input', maxlength: String(NAME_MAX), value: getName(), 'aria-label': 'Pseudo', spellcheck: 'false' });
   const codeIn = h('input', { class: 'gasmp-input gasmp-codein', placeholder: 'XXXX-XXXX-XXXX', 'aria-label': 'Code du salon', autocapitalize: 'characters', spellcheck: 'false', autocomplete: 'off' });
   if (o.code) codeIn.value = formatCode(o.code);
+  const pc = cfg.party || null;                                            // jeu à plusieurs : { min, max, def }
+  const countSel = pc ? h('select', { class: 'gasmp-input', 'aria-label': 'Nombre de joueurs' }) : null;
+  if (pc) {
+    for (let n = pc.min || 2; n <= Math.min(pc.max || MAX_SEATS, MAX_SEATS); n++) countSel.append(h('option', { value: String(n) }, n + ' joueurs'));
+    countSel.value = String(pc.def || pc.max || 4);
+  }
   const btnCreate = h('button', { class: 'gasmp-btn primary wide', type: 'button' }, '＋ Créer un salon');
   const btnJoin = h('button', { class: 'gasmp-btn', type: 'button' }, 'Rejoindre');
   const btnCancel = h('button', { class: 'gasmp-btn ghost wide', type: 'button', onclick: () => closeModal(false) }, 'Annuler');
   const all = [btnCreate, btnJoin, btnCancel];
+  if (countSel) all.push(countSel);
   const busy = b => all.forEach(x => { x.disabled = b; });
   const showErr = msg => { err.textContent = msg || ''; };
 
@@ -879,9 +1007,10 @@ function openLobby(game, o) {
   async function create() {
     await ensureReady();
     const opts = cfg.roomOptions ? cfg.roomOptions() : {};
-    const id = await createRoom(game, 1, cfg.adapter.first || 1, opts);
+    const max = pc ? Number(countSel.value) : 0;
+    const id = await createRoom(game, 1, cfg.adapter.first || 1, opts, max);
     closeModal(true);
-    await enter(game, id, 1);
+    await enter(game, id, 1, max || 2);
   }
   async function join(raw) {
     const id = parseCode(raw);
@@ -899,7 +1028,7 @@ function openLobby(game, o) {
     }
     const g = res.room.game;
     closeModal(true);
-    await enter(g, id, res.seat);
+    await enter(g, id, res.seat, res.room.max || 2);
   }
 
   btnCreate.addEventListener('click', () => run(create));
@@ -913,9 +1042,10 @@ function openLobby(game, o) {
     body.push(h('div', { class: 'gasmp-note' }, 'Crée un projet Firebase gratuit puis renseigne ', h('code', null, 'firebase-config.js'), ' (pas à pas dans ', h('code', null, 'MULTIJOUEUR.md'), '). Les modes solo et 2 joueurs sur le même écran fonctionnent sans rien configurer.'));
     body.push(h('div', { class: 'gasmp-row' }, btnCancel));
   } else {
-    body.push(h('p', { class: 'sub' }, 'Aucun compte à créer : crée un salon et envoie le code (ou le lien) à ton adversaire.'));
+    body.push(h('p', { class: 'sub' }, pc ? 'Aucun compte à créer : choisis le nombre de joueurs, crée un salon et envoie le code (ou le lien) à tes amis. La partie démarre quand la salle est pleine.' : 'Aucun compte à créer : crée un salon et envoie le code (ou le lien) à ton adversaire.'));
     body.push(h('label', null, 'Ton pseudo'));
     body.push(nameIn);
+    if (pc) { body.push(h('label', null, 'Nombre de joueurs du salon')); body.push(countSel); }
     body.push(h('div', { class: 'gasmp-row' }, btnCreate));
     body.push(h('div', { class: 'gasmp-sep' }, 'OU'));
     body.push(h('label', null, 'Rejoindre avec un code ou un lien'));
@@ -944,16 +1074,21 @@ function openLobby(game, o) {
 /*
   GasMP.register(game, cfg)   — à appeler une fois par jeu :
     cfg = {
+      party: { min: 2, max: 5, def: 4 },   // facultatif : jeu à 2-5 joueurs (le salon fixe le nombre de places ; la partie démarre quand il est plein)
       adapter: {
-        first: 1,                      // joueur qui commence (1 ou 2)
+        first: 1,                      // joueur qui commence
         seatLabels: {1:'Rouge',2:'Jaune'},
-        reset(ctx),                    // repart d'une partie vierge  (ctx = {seat,id,opts,name(k)})
+        reset(ctx),                    // repart d'une partie vierge  (ctx = {seat,id,opts,max,party,name(k)})
         isLegal(d, seat) -> bool,      // le coup d est-il légal pour ce joueur ?
-        applyMove(d, seat) -> {result}         // joue le coup ; result = null | {winner: 0|1|2} (0 = nul)
-                                       //   (le tour passe toujours à l'autre joueur : imposé par les règles Firebase)
-        onEnd(r),                      // fin de partie (r.winner, r.reason, r.fresh, r.replay…)
+        applyMove(d, seat) -> {result, next}   // joue le coup ; result = null | {winner: 0|seat, ranking?} (0 = nul)
+                                       //   next (facultatif) = place qui a la main ensuite. Par défaut : duel = l'autre joueur
+                                       //   (imposé par les règles Firebase pour les jeux à tour alterné), jeu à plusieurs = place suivante.
+                                       //   Les règles Firebase acceptent un "next" libre pour la bataille navale et les jeux à plusieurs.
+        onEnd(r),                      // fin de partie (r.winner, r.reason, r.fresh, r.replay, r.text, r.names…)
         // facultatifs : onTurn(seat), onNames(), onReady(), afterApply(d,seat,out), onIdle(),
-        //               status(T), canPlay(), onCommit(c), onReveal(r), onLeave()
+        //               status(T), canPlay(), onCommit(c), onReveal(r), onLeave(),
+        //               endText(r, ctx) (texte de fin personnalisé), rematchOptions(opts) (nouvelles options pour la revanche),
+        //               onSecret(seat, c) / onSecretReveal(seat, r) (bataille navale : engagement et révélation de chaque flotte)
       },
       roomOptions() -> {…},            // options écrites à la création du salon
       onEnter(), onSessionEnd(), onCancel(), visible()
@@ -982,6 +1117,10 @@ window.GasMP = {
   seat: () => S ? S.seat : 0,
   turn: () => S ? S.turn : 0,
   over: () => !!(S && S.over),
+  max: () => S ? S.max : 2,                                  // nombre de places du salon
+  count: () => S ? seatedCount(S) : 0,                       // places occupées
+  full: () => !!S && allSeated(S),                           // salle pleine = la partie peut commencer
+  seatOf: k => S && S.seated[k] ? S.names[k] : '',
   name: k => S ? nm(S, k) : 'Joueur ' + k,
   getName, setName,
   roomFromUrl, formatCode,
@@ -1003,7 +1142,25 @@ window.GasMP = {
       catch (e) { if (!isDenied(e)) throw e; await sleep(600); }
     }
   },
-  async verify(secret, salt, commit) { return !!commit && (await sha256(salt + ':' + secret)) === commit.h; }
+  async verify(secret, salt, commit) { return !!commit && (await sha256(salt + ':' + secret)) === commit.h; },
+  // — secret PAR JOUEUR (bataille navale) : chacun publie l'empreinte de SA flotte avant le premier tir, puis la révèle à la fin —
+  async secretCommit(secret, saltIn) {
+    const T = S; if (!T) throw new GErr('nosession', 'Pas de salon.');
+    const salt = saltIn || randomHex(16);
+    const hash = await sha256(salt + ':' + secret);
+    await sdk.set(ref(T, 'sec/' + seatKey(T.seat)), { h: hash });
+    return salt;
+  },
+  async secretReveal(secret, salt) {
+    const T = S; if (!T) return;
+    for (let i = 0; i < 50 && !T.remoteResult && S === T && !T.left; i++) await sleep(150);   // les règles exigent que le résultat soit déjà écrit
+    if (S !== T || T.left) return;
+    for (let i = 0; i < 8; i++) {
+      try { await sdk.set(ref(T, 'rev/' + seatKey(T.seat)), { w: secret, s: salt }); return; }
+      catch (e) { if (!isDenied(e)) throw e; await sleep(600); }
+    }
+  },
+  hasSecret: k => !!(S && S.sec && S.sec[seatKey(k)])
 };
 
 })();

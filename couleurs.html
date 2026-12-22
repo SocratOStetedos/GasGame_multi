@@ -1,0 +1,863 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8"/>
+<title>Couleurs – GasGame</title>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Rajdhani:wght@400;600;700&display=swap" rel="stylesheet"/>
+<link rel="stylesheet" href="multiplayer.css">
+<style>
+:root{
+  --green:#00ff88;--dark:#020202;--card:#07110d;
+  --border:#0f2a1c;--text:#eafff5;--muted:#4a7a60;
+  --glow:0 0 20px rgba(0,255,136,.3);
+  --c0:#e74c3c;--c1:#f1c40f;--c2:#2ecc71;--c3:#3498db;
+}
+*{box-sizing:border-box;margin:0;padding:0;}
+body{font-family:'Rajdhani',sans-serif;background:#020202;color:var(--text);min-height:100vh;}
+
+nav{position:sticky;top:0;z-index:100;background:rgba(2,2,2,.92);backdrop-filter:blur(10px);border-bottom:1px solid var(--border);display:flex;align-items:center;padding:0 24px;height:56px;gap:4px;}
+.nav-brand{font-family:'Share Tech Mono',monospace;color:var(--green);font-size:1.1rem;text-decoration:none;margin-right:auto;letter-spacing:2px;}
+.nav-brand span{color:#fff;}
+nav a:not(.nav-brand){color:var(--muted);text-decoration:none;font-size:.8rem;font-weight:600;letter-spacing:1px;padding:5px 10px;border:1px solid transparent;border-radius:4px;transition:.2s;text-transform:uppercase;}
+nav a:not(.nav-brand):hover{color:var(--green);border-color:var(--border);}
+.burger{display:none;background:none;border:none;color:var(--green);font-size:1.4rem;cursor:pointer;}
+@media(max-width:1020px){.nav-links{display:none;flex-direction:column;position:absolute;top:56px;left:0;right:0;background:rgba(2,2,2,.97);border-bottom:1px solid var(--border);padding:10px;gap:4px;z-index:99;}.nav-links.open{display:flex;}.burger{display:block;margin-left:auto;}}
+
+.page-header{text-align:center;padding:28px 20px 12px;}
+.page-header h1{font-family:'Share Tech Mono',monospace;color:var(--green);font-size:1.8rem;letter-spacing:4px;}
+.page-header p{color:var(--muted);font-size:.9rem;margin-top:6px;}
+
+.wrapper{display:flex;justify-content:center;padding:10px 16px 40px;gap:24px;flex-wrap:wrap;align-items:flex-start;}
+
+.panel{background:var(--card);border:1px solid var(--border);border-radius:8px;padding:20px;width:200px;}
+.panel h3{font-family:'Share Tech Mono',monospace;color:var(--green);font-size:.72rem;letter-spacing:2px;margin-bottom:12px;text-transform:uppercase;}
+label{color:var(--muted);font-size:.82rem;display:block;margin-bottom:4px;}
+select{width:100%;background:#000;border:1px solid var(--border);color:var(--text);padding:7px 10px;font-family:'Share Tech Mono',monospace;font-size:.78rem;border-radius:3px;margin-bottom:12px;appearance:none;}
+select:focus{outline:none;border-color:var(--green);}
+.btn{display:block;width:100%;background:transparent;border:1px solid var(--green);color:var(--green);font-family:'Share Tech Mono',monospace;font-size:.72rem;letter-spacing:1px;padding:9px;cursor:pointer;text-transform:uppercase;transition:.2s;border-radius:3px;margin-bottom:8px;}
+.btn:hover{background:var(--green);color:#000;box-shadow:var(--glow);}
+.btn.secondary{border-color:var(--muted);color:var(--muted);}
+.btn.secondary:hover{background:var(--muted);color:#000;box-shadow:none;}
+.score-box{background:#000;border:1px solid var(--border);border-radius:3px;padding:10px;font-family:'Share Tech Mono',monospace;font-size:.72rem;color:var(--muted);margin-top:4px;line-height:2;}
+.score-box .v{color:var(--green);}
+
+/* ── TABLE DE JEU ── */
+.game-area{display:flex;flex-direction:column;align-items:center;gap:14px;width:min(100%,780px);min-width:0;}
+#status{font-family:'Share Tech Mono',monospace;font-size:.9rem;letter-spacing:1px;color:var(--green);text-align:center;}
+#msg{min-height:1.3em;font-size:.95rem;color:var(--text);text-align:center;line-height:1.35;}
+#msg.flash{color:#f1c40f;font-weight:700;}
+
+/* adversaires */
+.opps{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;width:100%;}
+.opp{display:flex;flex-direction:column;align-items:center;gap:4px;min-width:104px;padding:7px 10px;background:var(--card);border:1px solid var(--border);border-radius:8px;transition:.2s;}
+.opp.turn{border-color:var(--green);box-shadow:0 0 14px rgba(0,255,136,.35);}
+.opp .oname{font-weight:700;font-size:.95rem;max-width:130px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.opp .ocards{display:flex;align-items:center;gap:6px;font-family:'Share Tech Mono',monospace;font-size:.8rem;color:var(--muted);}
+.fan{display:inline-flex;}
+.mini{width:13px;height:19px;border-radius:3px;border:1px solid var(--green);background:repeating-linear-gradient(45deg,#06100c 0 3px,#0b2218 3px 6px);margin-left:-7px;}
+.mini:first-child{margin-left:0;}
+.opp .last{font-family:'Share Tech Mono',monospace;font-size:.62rem;letter-spacing:1px;color:#000;background:#f1c40f;border-radius:3px;padding:1px 6px;}
+
+/* centre : pioche, défausse, couleur courante */
+.table{display:flex;align-items:center;justify-content:center;gap:22px;flex-wrap:wrap;padding:14px 10px;width:100%;
+  background:radial-gradient(ellipse at center,rgba(0,255,136,.07),transparent 70%);border:1px solid var(--border);border-radius:12px;}
+.pile{position:relative;display:flex;flex-direction:column;align-items:center;gap:6px;}
+.pile small{font-family:'Share Tech Mono',monospace;font-size:.66rem;color:var(--muted);letter-spacing:1px;text-transform:uppercase;}
+.pile .count{position:absolute;top:-8px;right:-10px;z-index:2;background:#000;border:1px solid var(--green);color:var(--green);border-radius:10px;font-family:'Share Tech Mono',monospace;font-size:.66rem;padding:1px 6px;}
+#drawPile.can .card{box-shadow:0 0 16px rgba(0,255,136,.7);cursor:pointer;animation:pulse 1.3s ease-in-out infinite;}
+@keyframes pulse{50%{transform:translateY(-4px);}}
+.curcolor{display:flex;flex-direction:column;align-items:center;gap:6px;}
+.ring{width:62px;height:62px;border-radius:50%;border:5px solid var(--cc,#555);background:radial-gradient(circle,#000 38%,var(--cc,#555) 40%);box-shadow:0 0 18px var(--cg,transparent);display:flex;align-items:center;justify-content:center;font-size:1.3rem;color:#fff;}
+.curcolor b{font-family:'Share Tech Mono',monospace;font-size:.78rem;letter-spacing:1px;color:var(--cc,var(--text));text-transform:uppercase;}
+.dir{font-family:'Share Tech Mono',monospace;font-size:.7rem;color:var(--muted);text-align:center;}
+.dir span{display:block;font-size:1.5rem;color:var(--green);line-height:1;}
+
+/* cartes (dessinées en CSS) */
+.c0{--cc:var(--c0);--cg:rgba(231,76,60,.55);--ct:#fff;}
+.c1{--cc:var(--c1);--cg:rgba(241,196,15,.55);--ct:#1a1400;}
+.c2{--cc:var(--c2);--cg:rgba(46,204,113,.55);--ct:#fff;}
+.c3{--cc:var(--c3);--cg:rgba(52,152,219,.55);--ct:#fff;}
+.cw{--cc:#cfd8d3;--cg:rgba(255,255,255,.35);--ct:#fff;}
+.card{position:relative;flex:none;width:68px;height:100px;border-radius:9px;border:2px solid var(--cc);background:#06100c;color:#fff;padding:0;cursor:pointer;
+  font-family:'Share Tech Mono',monospace;transition:transform .15s,box-shadow .15s,filter .15s;
+  box-shadow:0 2px 6px rgba(0,0,0,.7),inset 0 0 14px var(--cg);}
+.card .oval{position:absolute;left:9px;right:9px;top:15px;bottom:15px;border-radius:50%;background:var(--cc);transform:rotate(-24deg);}
+.cw .oval{background:conic-gradient(var(--c0) 0 25%,var(--c1) 0 50%,var(--c2) 0 75%,var(--c3) 0);}
+.card .glyph{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:1.9rem;font-weight:700;color:var(--ct);text-shadow:0 1px 3px rgba(0,0,0,.55);}
+.cw .glyph{color:#fff;text-shadow:0 0 4px #000,0 0 4px #000;}
+.card .k{position:absolute;font-size:.68rem;line-height:1;color:var(--cc);text-align:center;}
+.card .k i{display:block;font-style:normal;font-size:.55rem;margin-top:1px;}
+.card .tl{top:4px;left:5px;}
+.card .br{bottom:4px;right:5px;transform:rotate(180deg);}
+.card.back{--cc:var(--green);--cg:rgba(0,255,136,.25);background:repeating-linear-gradient(45deg,#06100c 0 7px,#0b2218 7px 14px);}
+.card.back .oval{background:#000;border:2px solid var(--green);transform:none;left:14px;right:14px;top:30px;bottom:30px;}
+.card.back .glyph{color:var(--green);font-size:1.1rem;letter-spacing:1px;}
+.card.ok{box-shadow:0 0 16px var(--cg),inset 0 0 14px var(--cg);}
+.card.ok:hover,.card.ok:focus-visible{transform:translateY(-14px);outline:none;}
+.card.dim{filter:saturate(.3) brightness(.5);cursor:default;}
+.card.fresh{outline:2px dashed #f1c40f;outline-offset:2px;}
+.card.top{transform:rotate(-4deg);}
+
+/* ma main */
+.hand-wrap{width:100%;background:var(--card);border:1px solid var(--border);border-radius:10px;padding:10px 8px 8px;}
+.hand-head{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding:0 6px 6px;font-family:'Share Tech Mono',monospace;font-size:.74rem;color:var(--muted);}
+.hand-head.mine b{color:var(--green);font-weight:normal;}
+.hand-wrap.turn{border-color:var(--green);box-shadow:0 0 14px rgba(0,255,136,.3);}
+.hand{display:flex;overflow-x:auto;padding:18px 10px 8px;min-height:130px;scroll-snap-type:x proximity;-webkit-overflow-scrolling:touch;}
+.hand .card{scroll-snap-align:center;margin-left:-16px;}
+.hand .card:first-child{margin-left:0;}
+.hand .card.ok{z-index:1;}
+.passbtn{width:auto;display:inline-block;margin:0;padding:6px 14px;border-color:#f1c40f;color:#f1c40f;}
+.passbtn:hover{background:#f1c40f;color:#000;box-shadow:none;}
+
+/* scores */
+.scores{width:100%;border-collapse:collapse;font-family:'Share Tech Mono',monospace;font-size:.76rem;}
+.scores caption{caption-side:top;text-align:left;color:var(--muted);padding:0 4px 6px;letter-spacing:1px;text-transform:uppercase;font-size:.68rem;}
+.scores th,.scores td{padding:5px 8px;border-bottom:1px solid var(--border);text-align:right;}
+.scores th:first-child,.scores td:first-child{text-align:left;}
+.scores th{color:var(--muted);font-weight:normal;}
+.scores td.tot{color:var(--green);font-weight:700;}
+.scores tr.me td:first-child{color:var(--green);}
+.scores tr.lead td.tot::after{content:' ▲';font-size:.6rem;}
+.scorewrap{width:100%;background:var(--card);border:1px solid var(--border);border-radius:8px;padding:10px 10px 6px;}
+
+/* fin de partie, attente, choix de couleur */
+.endbox{width:100%;border:1px solid var(--green);border-radius:10px;padding:16px;background:rgba(0,255,136,.06);text-align:center;box-shadow:var(--glow);}
+.endbox h2{font-family:'Share Tech Mono',monospace;color:var(--green);font-size:1.05rem;letter-spacing:2px;margin-bottom:8px;}
+.endbox ol{list-style:none;display:inline-block;text-align:left;font-family:'Share Tech Mono',monospace;font-size:.85rem;line-height:1.8;}
+.endbox ol li b{color:var(--green);}
+.endbox .btn{width:auto;display:inline-block;margin:12px 0 0;padding:9px 22px;}
+.waiting{width:100%;text-align:center;padding:34px 16px;border:1px dashed var(--border);border-radius:10px;color:var(--muted);font-family:'Share Tech Mono',monospace;font-size:.9rem;line-height:1.7;}
+.waiting b{color:var(--green);font-size:1.5rem;display:block;}
+[hidden]{display:none !important;}
+.picker{position:fixed;inset:0;z-index:300;background:rgba(0,0,0,.8);display:flex;align-items:center;justify-content:center;padding:16px;}
+.picker .box{background:var(--card);border:1px solid var(--green);border-radius:10px;padding:20px;text-align:center;max-width:340px;width:100%;box-shadow:var(--glow);}
+.picker h3{font-family:'Share Tech Mono',monospace;color:var(--green);font-size:.85rem;letter-spacing:2px;margin-bottom:14px;text-transform:uppercase;}
+.picker .row{display:grid;grid-template-columns:1fr 1fr;gap:10px;}
+.picker .row button{padding:18px 6px;border:2px solid var(--cc);border-radius:8px;background:#000;color:var(--cc);font-family:'Share Tech Mono',monospace;font-size:.85rem;cursor:pointer;transition:.15s;}
+.picker .row button:hover{background:var(--cc);color:var(--ct);box-shadow:0 0 16px var(--cg);}
+.picker .cancel{margin-top:14px;background:none;border:none;color:var(--muted);cursor:pointer;font-family:'Share Tech Mono',monospace;font-size:.72rem;}
+.note{font-size:.78rem;color:var(--muted);text-align:center;line-height:1.5;max-width:560px;}
+details.rules{width:100%;background:var(--card);border:1px solid var(--border);border-radius:8px;padding:10px 14px;font-size:.9rem;line-height:1.5;color:var(--text);}
+details.rules summary{cursor:pointer;font-family:'Share Tech Mono',monospace;color:var(--green);font-size:.74rem;letter-spacing:2px;text-transform:uppercase;}
+details.rules ul{margin:8px 0 2px 18px;color:#c9e8d8;}
+
+@media(max-width:480px){
+  .card{width:56px;height:84px;}
+  .card .glyph{font-size:1.5rem;}
+  .card .oval{left:7px;right:7px;top:13px;bottom:13px;}
+  .card.back .oval{left:11px;right:11px;top:25px;bottom:25px;}
+  .hand .card{margin-left:-20px;}
+  .hand{min-height:112px;}
+  .table{gap:12px;}
+  .ring{width:52px;height:52px;}
+  .opp{min-width:90px;padding:6px 8px;}
+  nav{padding:0 14px;}
+}
+</style>
+<style>/* menu à 8 jeux */
+.nav-links a{white-space:nowrap;}
+@media(min-width:1021px) and (max-width:1400px){nav{padding-left:14px;padding-right:14px;}nav .nav-links{gap:2px;}nav .nav-links a{padding:5px 6px;font-size:.72rem;letter-spacing:0;}}
+</style>
+</head>
+<body>
+
+<nav>
+  <a class="nav-brand" href="index.html">GAS<span>GAME</span></a>
+  <button class="burger" onclick="document.getElementById('nl').classList.toggle('open')">☰</button>
+  <div class="nav-links" id="nl">
+    <a href="morpion.html">Morpion</a>
+    <a href="mastermind.html">Mastermind</a>
+    <a href="puissance4.html">Puissance 4</a>
+    <a href="pendu.html">Pendu</a>
+    <a href="echecs_dames.html">Échecs & Dames</a>
+    <a href="bataille.html">Bataille Navale</a>
+    <a href="colonnes.html">Colonnes</a>
+    <a href="couleurs.html" style="color:var(--green)">Couleurs</a>
+  </div>
+</nav>
+
+<div class="page-header">
+  <h1>COULEURS</h1>
+  <p>Défausse toutes tes cartes avant les autres — 2 à 5 joueurs</p>
+</div>
+
+<div class="wrapper">
+  <div class="panel solo-only">
+    <h3>// Config</h3>
+    <label>Mode</label>
+    <select id="modeSelect" onchange="init()">
+      <option value="bot">Vs Bots</option>
+      <option value="online">🌐 En ligne</option>
+    </select>
+    <label>Joueurs (toi + bots)</label>
+    <select id="nSelect" onchange="init()">
+      <option value="2">2 joueurs</option>
+      <option value="3">3 joueurs</option>
+      <option value="4" selected>4 joueurs</option>
+      <option value="5">5 joueurs</option>
+    </select>
+    <label>Difficulté des bots</label>
+    <select id="diffSelect" onchange="init()">
+      <option value="easy">Facile</option>
+      <option value="normal" selected>Moyen</option>
+      <option value="hard">Difficile</option>
+    </select>
+    <label>Objectif (points)</label>
+    <select id="goalSelect" onchange="init()">
+      <option value="100" selected>100 points</option>
+      <option value="200">200 points</option>
+      <option value="300">300 points</option>
+    </select>
+    <button class="btn" onclick="init(true)">Nouvelle partie</button>
+    <button class="btn secondary" onclick="resetScore()">Reset score</button>
+    <h3 style="margin-top:14px;">// Score</h3>
+    <div class="score-box">
+      Victoires : <span class="v" id="sw">0</span><br>
+      Défaites : <span class="v" id="sl">0</span><br>
+      Égalités : <span class="v" id="sd">0</span>
+    </div>
+  </div>
+
+  <div class="game-area">
+    <div id="status">Début de partie</div>
+    <div class="opps" id="opps"></div>
+
+    <div class="waiting" id="waiting" hidden></div>
+
+    <div class="table" id="table">
+      <div class="pile" id="drawPile" role="button" tabindex="0" aria-label="Piocher une carte">
+        <span class="count" id="drawCount">0</span>
+        <div class="card back" aria-hidden="true"><span class="oval"></span><span class="glyph">C</span></div>
+        <small>Pioche</small>
+      </div>
+      <div class="pile" id="discardPile">
+        <div id="topCard"></div>
+        <small>Défausse</small>
+      </div>
+      <div class="curcolor">
+        <div class="ring" id="ring"></div>
+        <b id="colorName">—</b>
+      </div>
+      <div class="dir" id="dirBox"><span id="dirArrow">↻</span>sens du jeu</div>
+    </div>
+
+    <div id="msg" aria-live="polite"></div>
+
+    <div class="endbox" id="endBox" hidden></div>
+
+    <div class="hand-wrap" id="handWrap">
+      <div class="hand-head mine">
+        <span id="meLabel"></span>
+        <button class="btn passbtn" id="passBtn" onclick="doPass()" hidden>Passer mon tour</button>
+      </div>
+      <div class="hand" id="hand" aria-label="Ta main"></div>
+    </div>
+
+    <div class="scorewrap"><table class="scores" id="scores"></table></div>
+
+    <p class="note" id="onlineNote" hidden>Partie entre amis : en ligne, les cartes de chacun sont tirées de la « graine » du salon, que tous les navigateurs connaissent. Un joueur très motivé pourrait donc les lire avec les outils de développement. Ne joue pas d'argent dessus 🙂</p>
+
+    <details class="rules">
+      <summary>Règles en bref</summary>
+      <ul>
+        <li>Chacun reçoit 7 cartes. À ton tour, pose une carte de la <b>même couleur</b> ou du <b>même chiffre / symbole</b> que la défausse, ou un <b>Joker</b>.</li>
+        <li><b>Passe</b> : le suivant saute son tour. <b>Sens inverse</b> : le sens du jeu change (à 2 joueurs, il agit comme Passe). <b>+2</b> : le suivant pioche 2 cartes et saute son tour.</li>
+        <li><b>Joker</b> : tu choisis la couleur. <b>Joker +4</b> : tu choisis la couleur, le suivant pioche 4 cartes et saute son tour — autorisé seulement si tu n'as aucune carte de la couleur en cours.</li>
+        <li>Pas de carte jouable (ou pas envie) ? Pioche <b>une</b> carte : si elle est jouable, tu peux la poser tout de suite (ou passer) ; sinon c'est au suivant.</li>
+        <li>Le premier qui n'a plus de cartes gagne la manche et marque les points des cartes restantes des autres (chiffre = sa valeur, Passe / Sens inverse / +2 = 20, Joker = 50). On joue jusqu'à l'objectif de points (5 manches maximum).</li>
+      </ul>
+    </details>
+  </div>
+</div>
+
+<div class="picker" id="picker" hidden role="dialog" aria-modal="true" aria-label="Choisis une couleur">
+  <div class="box">
+    <h3>Choisis la couleur</h3>
+    <div class="row" id="pickerRow"></div>
+    <button class="cancel" onclick="closePicker()">Annuler</button>
+  </div>
+</div>
+
+<script src="firebase-config.js"></script>
+<script src="multiplayer.js"></script>
+<script>
+/* =====================================================================
+   COULEURS — jeu de défausse de cartes colorées (2 à 5 joueurs)
+   Le fichier est organisé en 4 parties :
+     1. LES RÈGLES  : fonctions "pures" (elles ne touchent pas à la page). Le solo ET
+                      le mode en ligne utilisent exactement les mêmes.
+     2. LES BOTS    : ils choisissent un coup parmi les coups légaux.
+     3. L'AFFICHAGE : dessine l'état de la partie.
+     4. SOLO + EN LIGNE : relie tout ça (bots / moteur multijoueur).
+   ===================================================================== */
+
+// <RULES>
+/* ───────────── 1. LES RÈGLES ───────────── */
+const COLORS = ['Rouge', 'Jaune', 'Vert', 'Bleu'];
+const COLOR_MARK = ['▲', '●', '■', '◆'];     // un symbole par couleur : lisible même sans distinguer les couleurs
+const HAND_SIZE = 7;
+const MAX_ROUNDS = 5;                       // une partie dure 5 manches au plus
+const ROUND_CAP = 160;                      // garde-fou : une manche s'arrête au plus tard au 160e coup (5 x 160 = 800 < 900, la limite de la base)
+const GOALS = [100, 200, 300];
+
+/* Les 108 cartes. L'identifiant d'une carte est son numéro (0 à 107) dans le paquet "rangé" :
+     pour chaque couleur c (0..3), 25 cartes : base = 25*c
+       base+0 = le 0 ; base+1..18 = deux de chaque 1..9 ; base+19,20 = Passe ; base+21,22 = Sens inverse ; base+23,24 = +2
+     100..103 = Joker ; 104..107 = Joker +4 */
+function cardInfo(id) {
+  if (id >= 100) return { color: -1, kind: id < 104 ? 'wild' : 'w4', val: -1, pts: 50 };
+  const color = Math.floor(id / 25), r = id % 25;
+  if (r === 0) return { color, kind: 'n', val: 0, pts: 0 };
+  if (r <= 18) { const v = Math.ceil(r / 2); return { color, kind: 'n', val: v, pts: v }; }
+  if (r <= 20) return { color, kind: 'skip', val: -1, pts: 20 };
+  if (r <= 22) return { color, kind: 'rev', val: -1, pts: 20 };
+  return { color, kind: 'd2', val: -1, pts: 20 };
+}
+const CARD = Array.from({ length: 108 }, (_, i) => cardInfo(i));
+const GLYPH = { skip: '⊘', rev: '⇄', d2: '+2', wild: '★', w4: '+4' };
+function glyphOf(id) { const c = CARD[id]; return c.kind === 'n' ? String(c.val) : GLYPH[c.kind]; }
+function cardName(id) {
+  const c = CARD[id];
+  const sym = { n: String(c.val), skip: 'Passe', rev: 'Sens inverse', d2: '+2', wild: 'Joker', w4: 'Joker +4' }[c.kind];
+  return c.color < 0 ? sym : COLORS[c.color] + ' ' + sym;
+}
+
+/* Hasard "rejouable" : à partir de la même graine (texte), tout le monde obtient exactement la même suite de nombres.
+   xmur3 transforme un texte en nombre, mulberry32 fabrique des nombres entre 0 et 1 à partir de ce nombre. */
+function xmur3(str) {
+  let h = 1779033703 ^ str.length;
+  for (let i = 0; i < str.length; i++) { h = Math.imul(h ^ str.charCodeAt(i), 3432918353); h = (h << 13) | (h >>> 19); }
+  return function () { h = Math.imul(h ^ (h >>> 16), 2246822507); h = Math.imul(h ^ (h >>> 13), 3266489909); return (h ^= h >>> 16) >>> 0; };
+}
+function mulberry32(a) {
+  return function () { a |= 0; a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+}
+const rngFrom = text => mulberry32(xmur3(text)());
+function shuffled(list, rng) {              // mélange de Fisher-Yates
+  const a = list.slice();
+  for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); const t = a[i]; a[i] = a[j]; a[j] = t; }
+  return a;
+}
+
+/* L'état d'une partie (S) :
+   n joueurs (places 1..n) ; hands[k-1] = main de la place k ; deck = pioche (le dessus est à la FIN du tableau) ;
+   discard = défausse (dessus = dernier) ; color = couleur en cours (0..3) ; dir = +1 ou -1 ; turn = place qui joue ;
+   drew = ce joueur vient de piocher une carte jouable ; drawn = identifiant de cette carte ;
+   scores = points cumulés ; round = numéro de manche ; over = partie finie. */
+function newGame(n, seed, goal) {
+  n = Math.max(2, Math.min(5, n | 0));
+  const S = { n, seed: String(seed), goal: GOALS.indexOf(goal) >= 0 ? goal : 100, round: 1, scores: Array(n).fill(0), history: [], moves: 0, over: false, ranking: null, winner: 0, lastEv: null };
+  dealRound(S);
+  return S;
+}
+
+// Prépare une manche : mélange, distribution (7 cartes chacun, une à la fois), première carte de la défausse
+function dealRound(S) {
+  const rng = rngFrom(S.seed + ':' + S.round);
+  let deck = shuffled(Array.from({ length: 108 }, (_, i) => i), rng);
+  const hands = Array.from({ length: S.n }, () => []);
+  for (let i = 0; i < HAND_SIZE * S.n; i++) hands[i % S.n].push(deck.pop());
+  const skipped = [];                                   // la carte de départ doit être un chiffre : on remet les autres sous la pioche
+  let first;
+  for (;;) { const id = deck.pop(); if (CARD[id].kind === 'n') { first = id; break; } skipped.push(id); }
+  S.deck = skipped.concat(deck);
+  S.hands = hands;
+  S.discard = [first];
+  S.color = CARD[first].color;
+  S.dir = 1;
+  S.turn = ((S.round - 1) % S.n) + 1;                   // la manche m commence par la place ((m-1) mod n)+1
+  S.drew = false; S.drawn = -1;
+  S.roundMoves = 0; S.reshuffles = 0;
+}
+
+// place située k pas après "from" dans le sens du jeu
+function seatAfter(S, from, k) { return ((((from - 1 + S.dir * k) % S.n) + S.n) % S.n) + 1; }
+
+// Pioche une carte pour la place seatIdx+1 (-1 s'il n'y a plus rien). Pioche vide : on remélange la défausse (sauf sa carte du dessus).
+function drawOne(S, seatIdx) {
+  if (!S.deck.length) {
+    if (S.discard.length <= 1) return -1;
+    const top = S.discard.pop();
+    S.reshuffles++;
+    S.deck = shuffled(S.discard, rngFrom(S.seed + ':' + S.round + ':' + S.reshuffles));
+    S.discard = [top];
+  }
+  const id = S.deck.pop();
+  S.hands[seatIdx].push(id);
+  return id;
+}
+
+// La carte id (qui est dans "hand") peut-elle être posée maintenant ?
+function playable(S, hand, id) {
+  const c = CARD[id];
+  if (c.kind === 'wild') return true;
+  if (c.kind === 'w4') return !hand.some(x => CARD[x].color === S.color);   // Joker +4 : seulement sans carte de la couleur en cours
+  if (c.color === S.color) return true;
+  const top = CARD[S.discard[S.discard.length - 1]];
+  return top.color >= 0 && c.kind === top.kind && (c.kind !== 'n' || c.val === top.val);   // même chiffre ou même symbole
+}
+
+/* Un coup est un petit objet :
+     {c: id}            poser la carte id           {c: id, l: 0..3}  poser un Joker en choisissant la couleur l
+     {p: 1}             piocher une carte            {p: 2}            passer (juste après avoir pioché une carte jouable)
+   isLegal ne fait CONFIANCE À RIEN : d vient du réseau, on vérifie chaque champ. */
+function isLegal(S, seat, d) {
+  if (!S || S.over || !d || typeof d !== 'object' || Array.isArray(d)) return false;
+  if (!Number.isInteger(seat) || seat !== S.turn) return false;
+  const keys = Object.keys(d).sort().join(',');
+  if (keys === 'p') return d.p === 1 ? !S.drew : d.p === 2 ? S.drew : false;
+  if (keys !== 'c' && keys !== 'c,l') return false;
+  const hand = S.hands[seat - 1];
+  if (!Number.isInteger(d.c) || d.c < 0 || d.c > 107 || hand.indexOf(d.c) < 0) return false;
+  if (S.drew && d.c !== S.drawn) return false;           // après une pioche, seule la carte piochée peut être posée
+  if (!playable(S, hand, d.c)) return false;
+  if (CARD[d.c].color < 0) return keys === 'c,l' && Number.isInteger(d.l) && d.l >= 0 && d.l <= 3;
+  return keys === 'c';
+}
+
+/* Joue un coup (qui doit être légal) et renvoie { result, next, ev } :
+   result = fin de la partie (sinon undefined), next = place qui a la main ensuite, ev = description pour l'affichage. */
+function applyMove(S, seat, d) {
+  const me = seat - 1, hand = S.hands[me];
+  S.moves++; S.roundMoves++;
+  let ev, next;
+  if (d.p === 1) {                                       // piocher
+    const id = drawOne(S, me);
+    const ok = id >= 0 && playable(S, hand, id);
+    ev = { k: 'draw', seat, card: id, playable: ok };
+    if (ok) { S.drew = true; S.drawn = id; next = seat; }                 // carte jouable : le joueur garde la main (poser ou passer)
+    else { S.drew = false; S.drawn = -1; next = seatAfter(S, seat, 1); }  // injouable : le tour passe tout seul
+  } else if (d.p === 2) {                                // passer
+    S.drew = false; S.drawn = -1;
+    ev = { k: 'pass', seat };
+    next = seatAfter(S, seat, 1);
+  } else {                                               // poser une carte
+    const c = CARD[d.c];
+    hand.splice(hand.indexOf(d.c), 1);
+    S.discard.push(d.c);
+    S.color = c.color >= 0 ? c.color : d.l;
+    S.drew = false; S.drawn = -1;
+    ev = { k: 'play', seat, card: d.c, l: c.color < 0 ? d.l : -1 };
+    next = seatAfter(S, seat, 1);
+    if (c.kind === 'skip') { ev.victim = next; next = seatAfter(S, seat, 2); }
+    else if (c.kind === 'rev') {
+      if (S.n === 2) { ev.victim = next; next = seat; }  // à 2 joueurs, "Sens inverse" agit comme "Passe"
+      else { S.dir = -S.dir; ev.rev = true; next = seatAfter(S, seat, 1); }
+    } else if (c.kind === 'd2' || c.kind === 'w4') {     // le suivant pioche 2 ou 4 cartes et saute son tour
+      ev.victim = next; ev.drawn = 0;
+      for (let i = 0; i < (c.kind === 'd2' ? 2 : 4); i++) if (drawOne(S, next - 1) >= 0) ev.drawn++;
+      next = seatAfter(S, seat, 2);
+    }
+  }
+  let result;
+  if (hand.length === 0) {                               // main vide : manche gagnée
+    ev.roundEnd = endRound(S, seat, false);
+  } else if (S.roundMoves >= ROUND_CAP) {                // garde-fou : manche trop longue, gagnée par la main la plus légère
+    ev.roundEnd = endRound(S, lightestHand(S), true);
+  }
+  if (ev.roundEnd) {
+    if (S.over) { next = seat; result = { winner: S.winner, ranking: S.ranking.slice() }; }
+    else next = S.turn;                                  // nouvelle manche : elle commence par la place prévue
+  }
+  S.turn = next;                                         // la main passe (isLegal et l'affichage lisent S.turn)
+  S.lastEv = ev;
+  return { result, next, ev };
+}
+
+function handPoints(S, k) { return S.hands[k].reduce((a, id) => a + CARD[id].pts, 0); }
+function lightestHand(S) {                               // place dont la main vaut le moins de points (égalité : moins de cartes, puis plus petite place)
+  let best = 0;
+  for (let k = 1; k < S.n; k++) {
+    const a = handPoints(S, k), b = handPoints(S, best);
+    if (a < b || (a === b && S.hands[k].length < S.hands[best].length)) best = k;
+  }
+  return best + 1;
+}
+
+// Fin de manche : le gagnant marque les points des cartes restantes des autres ; puis fin de partie ou nouvelle manche
+function endRound(S, winner, capped) {
+  let pts = 0;
+  for (let k = 0; k < S.n; k++) if (k !== winner - 1) pts += handPoints(S, k);
+  S.scores[winner - 1] += pts;
+  const info = { round: S.round, winner, points: pts, capped };
+  S.history.push(info);
+  if (S.scores.some(s => s >= S.goal) || S.round >= MAX_ROUNDS) {
+    S.over = true;
+    S.ranking = Array.from({ length: S.n }, (_, i) => i + 1).sort((a, b) => S.scores[b - 1] - S.scores[a - 1] || a - b);
+    S.winner = S.scores[S.ranking[0] - 1] > S.scores[S.ranking[1] - 1] ? S.ranking[0] : 0;   // égalité en tête : 0
+    info.gameOver = true;
+  } else { S.round++; dealRound(S); }
+  return info;
+}
+// </RULES>
+
+// <BOTS>
+/* ───────────── 2. LES BOTS ───────────── */
+// Tous les coups de pose possibles pour cette place (un Joker donne 4 coups, un par couleur)
+function playMoves(S, seat) {
+  const hand = S.hands[seat - 1], out = [];
+  for (const id of (S.drew ? [S.drawn] : hand)) {
+    if (CARD[id].color < 0) { for (let l = 0; l < 4; l++) { const d = { c: id, l }; if (isLegal(S, seat, d)) out.push(d); } }
+    else { const d = { c: id }; if (isLegal(S, seat, d)) out.push(d); }
+  }
+  return out;
+}
+// couleur la plus fréquente dans une liste de cartes (égalité : la première)
+function dominantColor(ids) {
+  const cnt = [0, 0, 0, 0];
+  for (const id of ids) if (CARD[id].color >= 0) cnt[CARD[id].color]++;
+  let best = 0;
+  for (let c = 1; c < 4; c++) if (cnt[c] > cnt[best]) best = c;
+  return best;
+}
+const pick = (list, rnd) => list[Math.floor(rnd() * list.length)];
+
+function botChoose(S, seat, level, rnd) {
+  rnd = rnd || Math.random;
+  const hand = S.hands[seat - 1];
+  const fallback = S.drew ? { p: 2 } : { p: 1 };
+  let plays = playMoves(S, seat);
+  if (level === 'easy') return pick(plays.concat([fallback]), rnd);    // facile : n'importe quel coup légal
+  if (!plays.length) return fallback;
+  // un Joker : on ne garde que la variante qui choisit la couleur dominante du reste de la main
+  const rest = id => hand.filter(x => x !== id);
+  plays = plays.filter(d => CARD[d.c].color >= 0 || d.l === dominantColor(rest(d.c)));
+  const nextHand = S.hands[seatAfter(S, seat, 1) - 1].length;
+  const score = d => {
+    const c = CARD[d.c], r = rest(d.c);
+    const sameColor = r.filter(x => CARD[x].color === c.color).length;
+    if (level === 'normal') {
+      // moyen : cartes d'action d'abord, puis la couleur qu'on a le plus ; les Jokers en dernier recours
+      const base = { d2: 30, skip: 28, rev: 26, n: 10, wild: -50, w4: -40 }[c.kind];
+      return base + 2 * sameColor + (c.kind === 'n' ? c.val / 10 : 0) + rnd() * 0.5;
+    }
+    // difficile : on garde les Jokers pour la fin, on pose d'abord les grosses cartes, et on "ennuie" le joueur suivant s'il lui reste peu de cartes
+    let s = c.pts + 2 * sameColor + rnd() * 0.5;
+    const attack = c.kind === 'd2' || c.kind === 'skip' || c.kind === 'w4' || (c.kind === 'rev' && S.n === 2);
+    if (attack && nextHand <= 2) s += 60; else if (attack && nextHand <= 4) s += 12;
+    if ((c.kind === 'wild' || c.kind === 'w4') && hand.length > 3) s -= 100;
+    return s;
+  };
+  let best = plays[0], bs = -Infinity;
+  for (const d of plays) { const s = score(d); if (s > bs) { bs = s; best = d; } }
+  return best;
+}
+// </BOTS>
+
+/* ───────────── 3. L'AFFICHAGE ───────────── */
+const $ = id => document.getElementById(id);
+const modeSel = $('modeSelect');
+let S = null;                    // partie en cours
+let online = false;              // vrai pendant une partie en ligne
+let view = 1;                    // ma place (toujours 1 en solo)
+let botTimer = 0;
+let pendingWild = -1;            // carte Joker en attente du choix de couleur
+let endInfo = null;              // { text, ranked } quand la partie est finie
+let lastSig = '';
+
+const nameOf = k => online ? GasMP.name(k) : (k === 1 ? GasMP.getName() : 'Bot ' + (k - 1));
+const botDelay = () => (typeof window.__couleursDelay === 'number' ? window.__couleursDelay : 700);
+
+function canAct() {
+  if (!S || S.over) return false;
+  return online ? GasMP.canPlay() : S.turn === 1;
+}
+
+// bouton "carte" : ids positifs = face visible, -1 = dos
+function cardEl(id, opts) {
+  opts = opts || {};
+  const el = document.createElement(opts.tag || 'button');
+  if (id < 0) {
+    el.className = 'card back';
+    el.innerHTML = '<span class="oval"></span><span class="glyph">C</span>';
+    return el;
+  }
+  const c = CARD[id], g = glyphOf(id);
+  el.className = 'card ' + (c.color < 0 ? 'cw' : 'c' + c.color);
+  const mark = c.color < 0 ? '' : '<i>' + COLOR_MARK[c.color] + '</i>';
+  el.innerHTML = '<span class="oval"></span><span class="glyph">' + g + '</span><span class="k tl">' + g + mark + '</span><span class="k br">' + g + mark + '</span>';
+  el.setAttribute('aria-label', cardName(id));
+  return el;
+}
+
+function eventText(ev) {
+  if (!ev) return '';
+  const n = nameOf;
+  let t = '';
+  if (ev.k === 'play') {
+    t = n(ev.seat) + ' pose ' + cardName(ev.card);
+    if (ev.l >= 0) t += ' et choisit ' + COLORS[ev.l];
+    if (ev.rev) t += ' — le sens du jeu s\'inverse';
+    else if (ev.victim) {
+      const c = CARD[ev.card];
+      t += c.kind === 'd2' || c.kind === 'w4' ? ' — ' + n(ev.victim) + ' pioche ' + ev.drawn + ' carte' + (ev.drawn > 1 ? 's' : '') + ' et passe' : ' — ' + n(ev.victim) + ' passe son tour';
+    }
+  } else if (ev.k === 'draw') {
+    t = n(ev.seat) + ' pioche une carte';
+    if (ev.seat === view && ev.card >= 0) t = 'Tu as pioché : ' + cardName(ev.card) + (ev.playable ? ' (jouable : pose-la ou passe)' : ' (injouable : tour suivant)');
+    else if (ev.playable) t += ' et peut la jouer';
+  } else if (ev.k === 'pass') t = n(ev.seat) + ' passe';
+  if (ev.roundEnd) {
+    const r = ev.roundEnd;
+    t += ' · 🏁 ' + n(r.winner) + ' gagne la manche ' + r.round + ' (+' + r.points + ' pts)' + (r.capped ? ' [manche trop longue : main la plus légère]' : '');
+  }
+  return t;
+}
+
+// place des adversaires dans l'ordre du jeu, à partir de ma place
+function others() { const a = []; for (let i = 1; i < S.n; i++) a.push(((view - 1 + i) % S.n) + 1); return a; }
+
+function render() {
+  if (!S) return;
+  const waiting = online && !GasMP.full();
+  const act = canAct();
+  const sig = [S.moves, S.round, S.turn, S.drew, S.over, act, view, online, waiting, online ? GasMP.count() : 0, pendingWild, endInfo && endInfo.text,
+    Array.from({ length: S.n }, (_, i) => nameOf(i + 1)).join('/')].join('|');
+  if (sig === lastSig) return;
+  lastSig = sig;
+
+  $('onlineNote').hidden = !online;
+  const wEl = $('waiting');
+  wEl.hidden = !waiting;
+  if (waiting) wEl.innerHTML = '<b>' + GasMP.count() + ' / ' + GasMP.max() + '</b>joueurs dans le salon.<br>Partage le code ou le lien de la barre du bas.<br>La partie démarre toute seule quand la salle est pleine.';
+  for (const id of ['opps', 'table', 'msg', 'handWrap']) $(id).hidden = waiting;
+  $('scores').parentNode.hidden = waiting;
+  if (waiting) { $('status').textContent = '⏳ En attente de joueurs…'; $('endBox').hidden = true; return; }
+
+  // adversaires
+  const opps = $('opps'); opps.textContent = '';
+  for (const k of others()) {
+    const cnt = S.hands[k - 1].length;
+    const box = document.createElement('div');
+    box.className = 'opp' + (S.turn === k && !S.over ? ' turn' : '');
+    const fan = '<span class="fan">' + '<i class="mini"></i>'.repeat(Math.min(cnt, 8)) + '</span>';
+    box.innerHTML = '<span class="oname"></span><span class="ocards">' + fan + '<span>×' + cnt + '</span></span>' + (cnt === 1 ? '<span class="last">DERNIÈRE !</span>' : '');
+    box.firstChild.textContent = nameOf(k);
+    opps.appendChild(box);
+  }
+
+  // table
+  $('drawCount').textContent = S.deck.length;
+  $('drawPile').classList.toggle('can', act && !S.drew);
+  const top = S.discard[S.discard.length - 1];
+  const topEl = cardEl(top, { tag: 'div' }); topEl.classList.add('top');
+  $('topCard').textContent = ''; $('topCard').appendChild(topEl);
+  const ring = $('ring');
+  ring.style.setProperty('--cc', 'var(--c' + S.color + ')');
+  ring.style.setProperty('--cg', ['rgba(231,76,60,.6)', 'rgba(241,196,15,.6)', 'rgba(46,204,113,.6)', 'rgba(52,152,219,.6)'][S.color]);
+  ring.textContent = COLOR_MARK[S.color];
+  const cn = $('colorName'); cn.textContent = COLORS[S.color];
+  cn.style.setProperty('--cc', 'var(--c' + S.color + ')');
+  $('dirArrow').textContent = S.dir === 1 ? '↻' : '↺';
+
+  // statut + dernier événement
+  const ev = S.lastEv;
+  $('msg').textContent = eventText(ev);
+  $('msg').className = ev && ev.roundEnd ? 'flash' : '';
+  if (S.over) $('status').textContent = endInfo ? endInfo.text : 'Partie terminée';
+  else if (act) $('status').textContent = S.drew ? '▶ Pose la carte piochée ou passe' : '▶ À toi de jouer — Manche ' + S.round + '/' + MAX_ROUNDS;
+  else $('status').textContent = '… Tour de ' + nameOf(S.turn) + ' — Manche ' + S.round + '/' + MAX_ROUNDS;
+
+  // ma main (triée par couleur puis par valeur) ; seules les cartes jouables sont mises en avant
+  const hand = S.hands[view - 1];
+  const order = id => { const c = CARD[id]; return (c.color < 0 ? 9 : c.color) * 100 + { n: c.val, skip: 20, rev: 21, d2: 22, wild: 0, w4: 1 }[c.kind]; };
+  const sorted = hand.slice().sort((a, b) => order(a) - order(b));
+  const hEl = $('hand'); hEl.textContent = '';
+  for (const id of sorted) {
+    const el = cardEl(id);
+    const ok = act && isLegal(S, view, CARD[id].color < 0 ? { c: id, l: 0 } : { c: id });
+    el.classList.add(ok ? 'ok' : 'dim');
+    if (!ok) el.disabled = true;
+    if (S.drew && id === S.drawn && act) el.classList.add('fresh');
+    el.addEventListener('click', () => playCard(id));
+    hEl.appendChild(el);
+  }
+  $('handWrap').classList.toggle('turn', act);
+  $('meLabel').innerHTML = '<b></b> · ' + hand.length + ' carte' + (hand.length > 1 ? 's' : '');
+  $('meLabel').firstChild.textContent = nameOf(view) + ' (toi)';
+  $('passBtn').hidden = !(act && S.drew);
+
+  // scores
+  let rows = '<caption>Manche ' + S.round + '/' + MAX_ROUNDS + ' · objectif ' + S.goal + ' pts</caption><tr><th>Joueur</th><th>Dernière manche</th><th>Total</th></tr>';
+  const lastR = S.history.length ? S.history[S.history.length - 1] : null;
+  const lead = Math.max.apply(null, S.scores);
+  for (let k = 1; k <= S.n; k++) {
+    rows += '<tr class="' + (k === view ? 'me ' : '') + (S.scores[k - 1] === lead && lead > 0 ? 'lead' : '') + '"><td></td><td>' +
+      (lastR ? (lastR.winner === k ? '+' + lastR.points : '–') : '') + '</td><td class="tot">' + S.scores[k - 1] + '</td></tr>';
+  }
+  const tbl = $('scores'); tbl.innerHTML = rows;
+  Array.from(tbl.querySelectorAll('tr')).slice(1).forEach((tr, i) => { tr.firstChild.textContent = nameOf(i + 1); });
+
+  renderEnd();
+}
+
+function renderEnd() {
+  const box = $('endBox');
+  if (!S.over || !endInfo) { box.hidden = true; return; }
+  box.hidden = false; box.textContent = '';
+  const h = document.createElement('h2'); h.textContent = endInfo.text; box.appendChild(h);
+  if (endInfo.ranked && S.ranking) {
+    const ol = document.createElement('ol');
+    S.ranking.forEach((k, i) => {
+      const li = document.createElement('li');
+      li.textContent = (i + 1) + '. ' + nameOf(k) + ' — ' + S.scores[k - 1] + ' pts' + (k === view ? ' (toi)' : '');
+      if (S.scores[k - 1] === S.scores[S.ranking[0] - 1]) li.style.color = 'var(--green)';
+      ol.appendChild(li);
+    });
+    box.appendChild(ol);
+  }
+  if (!online) {
+    const b = document.createElement('button'); b.className = 'btn'; b.textContent = 'Rejouer'; b.onclick = () => init(true);
+    box.appendChild(document.createElement('br')); box.appendChild(b);
+  }
+}
+
+// texte de fin de partie (classement) — utilisé en solo et en ligne
+function rankingText(seat) {
+  const w = S.winner;
+  const rank = S.ranking.indexOf(seat) + 1;
+  let head = w === seat ? '🏆 Victoire !' : w === 0 ? '🤝 Égalité en tête' : '🏁 ' + nameOf(w) + ' gagne';
+  if (w !== seat) head += ' · tu finis ' + rank + (rank === 1 ? 'er' : 'e') + ' avec ' + S.scores[seat - 1] + ' pts';
+  else head += ' (' + S.scores[seat - 1] + ' pts)';
+  head += ' — classement : ' + S.ranking.map((k, i) => (i + 1) + '. ' + nameOf(k) + ' ' + S.scores[k - 1]).join(' · ');
+  return head;
+}
+
+/* ── Actions du joueur ── */
+function playCard(id) {
+  if (!canAct()) return;
+  if (CARD[id].color < 0) {                         // Joker : on demande la couleur
+    if (!isLegal(S, view, { c: id, l: 0 })) return;
+    openPicker(id);
+    return;
+  }
+  act({ c: id });
+}
+function openPicker(id) {
+  pendingWild = id;
+  const row = $('pickerRow'); row.textContent = '';
+  COLORS.forEach((name, l) => {
+    const b = document.createElement('button');
+    b.className = 'c' + l; b.textContent = COLOR_MARK[l] + ' ' + name;
+    b.onclick = () => { const card = pendingWild; closePicker(); act({ c: card, l }); };
+    row.appendChild(b);
+  });
+  $('picker').hidden = false;
+  lastSig = '';
+  row.firstChild.focus();
+}
+function closePicker() { pendingWild = -1; $('picker').hidden = true; lastSig = ''; render(); }
+$('picker').addEventListener('click', ev => { if (ev.target === $('picker')) closePicker(); });
+document.addEventListener('keydown', ev => { if (ev.key === 'Escape' && pendingWild >= 0) closePicker(); });
+function drawCard() { if (canAct() && !S.drew) act({ p: 1 }); }
+function doPass() { if (canAct() && S.drew) act({ p: 2 }); }
+$('drawPile').addEventListener('click', drawCard);
+$('drawPile').addEventListener('keydown', ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); drawCard(); } });
+
+function act(d) {
+  if (!canAct()) return;
+  if (online) { GasMP.send(d); render(); return; }    // le moteur joue le coup chez nous tout de suite puis l'envoie aux autres
+  if (!isLegal(S, 1, d)) return;
+  soloApply(1, d);
+  botLoop();
+}
+
+/* ───────────── 4a. MODE SOLO (contre des bots) ───────────── */
+const SCORE_KEY = 'couleurs_score';
+let score = { w: 0, l: 0, d: 0 };
+function loadScore() { try { const s = JSON.parse(localStorage.getItem(SCORE_KEY)); if (s && typeof s.w === 'number') score = s; } catch (e) {} }
+function saveScore() { try { localStorage.setItem(SCORE_KEY, JSON.stringify(score)); } catch (e) {} }
+function updateScoreUI() { $('sw').textContent = score.w; $('sl').textContent = score.l; $('sd').textContent = score.d; }
+function resetScore() { score = { w: 0, l: 0, d: 0 }; saveScore(); updateScoreUI(); }
+
+function init(force) {
+  if (modeSel.value === 'online') {                 // "En ligne" : on ouvre la fenêtre de salon au lieu de lancer une partie locale
+    if (!GasMP.active()) GasMP.open('couleurs');
+    return;
+  }
+  if (GasMP.active()) return;
+  clearTimeout(botTimer); botTimer = 0;
+  online = false; view = 1; endInfo = null; pendingWild = -1; $('picker').hidden = true;
+  const seed = Math.random().toString(16).slice(2, 14);
+  S = newGame(Number($('nSelect').value), seed, Number($('goalSelect').value));
+  lastSig = '';
+  render();
+  botLoop();
+}
+
+function soloApply(seat, d) {
+  applyMove(S, seat, d);
+  if (S.over) {
+    endInfo = { text: rankingText(1), ranked: true };
+    if (S.winner === 1) score.w++; else if (S.winner === 0) score.d++; else score.l++;
+    saveScore(); updateScoreUI();
+  }
+  render();
+}
+
+// Les bots jouent l'un après l'autre avec un petit délai, jusqu'à ce que ce soit à toi
+function botLoop() {
+  clearTimeout(botTimer); botTimer = 0;
+  if (online || !S || S.over || S.turn === 1) return;
+  const wait = S.lastEv && S.lastEv.roundEnd ? Math.max(botDelay(), botDelay() ? 2200 : 0) : botDelay();
+  botTimer = setTimeout(() => {
+    botTimer = 0;
+    if (online || S.over || S.turn === 1) return;
+    const seat = S.turn;
+    soloApply(seat, botChoose(S, seat, $('diffSelect').value));
+    botLoop();
+  }, wait);
+}
+
+/* ───────────── 4b. MODE EN LIGNE (voir multiplayer.js) ─────────────
+   La page décrit seulement les règles ; multiplayer.js s'occupe de Firebase.
+   Tout le monde rejoue les mêmes coups avec les mêmes règles, à partir de la graine du salon.
+   Un coup = {c: carte} ou {c: carte, l: couleur} ou {p: 1} (piocher) ou {p: 2} (passer). */
+let prevMode = 'bot';
+modeSel.addEventListener('change', () => { if (modeSel.value !== 'online') prevMode = modeSel.value; });
+
+GasMP.register('couleurs', {
+  party: { min: 2, max: 5, def: 4 },
+  visible: () => true,
+  onEnter() { if (modeSel.value !== 'online') prevMode = modeSel.value; modeSel.value = 'online'; },
+  onCancel() { modeSel.value = prevMode; },
+  onSessionEnd() { modeSel.value = prevMode; online = false; init(true); },
+  roomOptions() { return { seed: GasMP.randomHex(6), goal: Number($('goalSelect').value) || 100 }; },
+  adapter: {
+    first: 1,
+    reset(ctx) {
+      clearTimeout(botTimer); botTimer = 0;
+      online = true; view = ctx.seat; endInfo = null; pendingWild = -1; $('picker').hidden = true;
+      const o = ctx.opts || {};
+      S = newGame(ctx.max, typeof o.seed === 'string' && o.seed ? o.seed : 'x', Number(o.goal));
+      lastSig = '';
+      render();
+    },
+    isLegal(d, seat) { return isLegal(S, seat, d); },
+    applyMove(d, seat) { const out = applyMove(S, seat, d); return { result: out.result, next: out.next }; },
+    onTurn() { render(); },
+    onIdle() { render(); },
+    onNames() { render(); },
+    onReady() { render(); },
+    status() { return S && !S.over && S.drew && GasMP.canPlay() ? '▶ Pose la carte piochée ou passe' : ''; },
+    endText(r) {
+      if (r.reason !== 'rules' || !S || !S.over || !S.ranking) return '';
+      return rankingText(r.seat);
+    },
+    rematchOptions(opts) { return { seed: GasMP.randomHex(6), goal: Number(opts && opts.goal) || 100 }; },
+    onEnd(r) {
+      endInfo = { text: r.text, ranked: r.reason === 'rules' && !!(S && S.ranking) };
+      closePickerQuiet();
+      lastSig = ''; render();
+    },
+    onLeave() { clearTimeout(botTimer); }
+  }
+});
+function closePickerQuiet() { pendingWild = -1; $('picker').hidden = true; }
+
+loadScore(); updateScoreUI(); init();
+</script>
+</body>
+</html>

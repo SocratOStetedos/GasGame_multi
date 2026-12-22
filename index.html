@@ -68,7 +68,7 @@ nav a:not(.nav-brand):hover{
   background:rgba(0,255,136,.04);
 }
 .burger{display:none;background:none;border:none;color:var(--green);font-size:1.4rem;cursor:pointer;padding:4px;}
-@media(max-width:700px){
+@media(max-width:1020px){
   .nav-links{
     display:none;flex-direction:column;
     position:absolute;top:56px;left:0;right:0;
@@ -251,6 +251,10 @@ footer span{color:var(--green);}
   .hero{padding:50px 16px 40px;}
 }
 </style>
+<style>/* menu à 8 jeux */
+.nav-links a{white-space:nowrap;}
+@media(min-width:1021px) and (max-width:1400px){nav{padding-left:14px;padding-right:14px;}nav .nav-links{gap:2px;}nav .nav-links a{padding:5px 6px;font-size:.72rem;letter-spacing:0;}}
+</style>
 </head>
 <body>
 
@@ -263,14 +267,17 @@ footer span{color:var(--green);}
     <a href="puissance4.html">Puissance 4</a>
     <a href="pendu.html">Pendu</a>
     <a href="echecs_dames.html">Échecs & Dames</a>
+    <a href="bataille.html">Bataille Navale</a>
+    <a href="colonnes.html">Colonnes</a>
+    <a href="couleurs.html">Couleurs</a>
   </div>
 </nav>
 
 <section class="hero">
   <div class="hero-grid"></div>
   <h1>GAS<span>GAME</span></h1>
-  <p>Une salle d'arcade codée en HTML, CSS & JavaScript. Cinq jeux classiques, des bots intelligents, du PVP sur le même écran… et maintenant en ligne avec un simple lien.</p>
-  <div class="hero-tag">// 5 JEUX · BOTS IA · PVP · EN LIGNE · SCORES //</div>
+  <p>Une salle d'arcade codée en HTML, CSS & JavaScript. Huit jeux, des bots, des parties sur le même écran… et en ligne avec un simple lien, jusqu'à 5 joueurs.</p>
+  <div class="hero-tag">// 8 JEUX · BOTS IA · PVP · 2 À 5 JOUEURS EN LIGNE · SCORES //</div>
 </section>
 
 <div class="section-title">// <span>LES JEUX</span> — CLIQUE ET JOUE</div>
@@ -357,6 +364,51 @@ footer span{color:var(--green);}
     <a class="play-btn" href="echecs_dames.html">▶ Jouer</a>
   </div>
 
+  <div class="game-card">
+    <div class="game-icon">🚢</div>
+    <div class="game-name">Bataille Navale</div>
+    <p class="game-desc">Place tes 5 navires sur une grille 10×10, puis coule ceux d'en face avant qu'il ne coule les tiens. Contre un bot, à deux sur le même écran ou en ligne.</p>
+    <div class="how">
+      <div class="how-title">💡 Comment c'est codé ?</div>
+      <p>Une flotte est un <code>texte de 100 caractères</code> : 0 pour l'eau, 1 à 5 pour le numéro du navire. Le bot facile tire au hasard, le moyen chasse en <code>damier</code> puis poursuit autour des touches, le difficile compte pour chaque case de combien de façons les navires restants peuvent passer dessus.</p>
+    </div>
+    <div class="how online">
+      <div class="how-title">🌐 Et en ligne ?</div>
+      <p>Chaque navigateur garde sa flotte et publie seulement son <code>empreinte SHA-256</code>. Il répond tout seul aux tirs (raté, touché, coulé). À la fin les deux flottes sont révélées et <b>toutes les réponses sont revérifiées</b>.</p>
+    </div>
+    <a class="play-btn" href="bataille.html">▶ Jouer</a>
+  </div>
+
+  <div class="game-card">
+    <div class="game-icon">🗂️</div>
+    <div class="game-name">Colonnes</div>
+    <p class="game-desc">De 2 à 5 joueurs. Chacun a 12 cartes cachées et veut le plus petit score. Trois cartes identiques dans une colonne ? Elle disparaît.</p>
+    <div class="how">
+      <div class="how-title">💡 Comment c'est codé ?</div>
+      <p>Chaque grille est un <code>tableau de 12 cartes</code> (valeur + visible ou non). Le mélange utilise une <code>graine</code> : la même graine donne toujours le même paquet. Trois fonctions (<code>newGame</code>, <code>isLegal</code>, <code>applyMove</code>) servent au solo comme au jeu en ligne.</p>
+    </div>
+    <div class="how online">
+      <div class="how-title">🌐 Et en ligne ?</div>
+      <p>On n'envoie que la décision, par exemple <code>{s:'p', k:4}</code> (je pioche et je remplace la case 4). Chaque navigateur retrouve la carte grâce à la graine du salon.</p>
+    </div>
+    <a class="play-btn" href="colonnes.html">▶ Jouer</a>
+  </div>
+
+  <div class="game-card">
+    <div class="game-icon">🎴</div>
+    <div class="game-name">Couleurs</div>
+    <p class="game-desc">De 2 à 5 joueurs. Pose une carte de la même couleur ou du même symbole, et vide ta main avant les autres. Attention aux +2, +4 et changements de sens.</p>
+    <div class="how">
+      <div class="how-title">💡 Comment c'est codé ?</div>
+      <p>Les 108 cartes sont numérotées de 0 à 107 : une petite fonction en déduit la couleur et la valeur. Le sens du jeu vaut <code>+1 ou -1</code>, ce qui donne le joueur suivant avec un simple <code>modulo</code>.</p>
+    </div>
+    <div class="how online">
+      <div class="how-title">🌐 Et en ligne ?</div>
+      <p>On envoie <code>{c: 42}</code> (la carte posée) ou <code>{p: 1}</code> (je pioche). Chaque navigateur rejoue tout avec la même graine et refuse les coups impossibles.</p>
+    </div>
+    <a class="play-btn" href="couleurs.html">▶ Jouer</a>
+  </div>
+
 </div>
 
 
@@ -365,7 +417,7 @@ footer span{color:var(--green);}
 <div class="steps">
   <div><b>1</b>Choisis « 🌐 En ligne » dans le menu <i>Mode</i> d'un jeu</div>
   <div><b>2</b>Clique « Créer un salon » : tu reçois un code et un lien</div>
-  <div><b>3</b>Envoie-les à ton pote : il colle le code ou ouvre le lien</div>
+  <div><b>3</b>Envoie-les à tes potes : ils collent le code ou ouvrent le lien. Aux jeux de cartes, tu choisis le nombre de joueurs (2 à 5)</div>
   <div><b>4</b>Vous jouez en direct et vous discutez avec le bouton 💬 Chat. Tu peux changer ton pseudo à tout moment</div>
 </div>
 
@@ -377,17 +429,17 @@ footer span{color:var(--green);}
     <p class="game-desc">Pas de serveur à nous : tout tourne dans ton navigateur, avec une base de données gratuite (Firebase) au milieu.</p>
     <div class="how">
       <div class="how-title">💡 Comment c'est codé ?</div>
-      <p>Un <code>salon</code> est une petite fiche dans la base, avec un code au hasard de 12 caractères. Chaque coup y est écrit, et le navigateur de l'autre joueur <code>écoute</code> la fiche en direct pour rejouer le coup chez lui. Pour savoir qui est qui sans compte, Firebase donne à chacun un <code>identifiant anonyme</code>. Si ta connexion saute, la page se reconnecte toute seule et rejoue les coups manqués. Le <b>chat</b> est un deuxième petit dossier dans la fiche : chaque joueur écrit dans <b>le sien</b> (<code>chat/p1</code> ou <code>chat/p2</code>), donc personne ne peut écrire à la place de l'autre ni modifier un message déjà envoyé. Les messages s'affichent avec <code>textContent</code>, jamais en HTML : si quelqu'un tape du code, il reste du texte.</p>
+      <p>Un <code>salon</code> est une petite fiche dans la base, avec un code au hasard de 12 caractères. Chaque coup y est écrit, et le navigateur de l'autre joueur <code>écoute</code> la fiche en direct pour rejouer le coup chez lui. Pour savoir qui est qui sans compte, Firebase donne à chacun un <code>identifiant anonyme</code>. Si ta connexion saute, la page se reconnecte toute seule et rejoue les coups manqués. Le <b>chat</b> est un deuxième petit dossier dans la fiche : chaque joueur écrit dans <b>le sien</b> (<code>chat/p1</code> à <code>chat/p5</code>), donc personne ne peut écrire à la place d'un autre ni modifier un message déjà envoyé. Les messages s'affichent avec <code>textContent</code>, jamais en HTML : si quelqu'un tape du code, il reste du texte.</p>
     </div>
   </div>
 
   <div class="game-card">
     <div class="game-icon">🛡️</div>
     <div class="game-name">Et la triche ?</div>
-    <p class="game-desc">Impossible de rejoindre à trois, de jouer à la place de l'autre ou de modifier un ancien coup.</p>
+    <p class="game-desc">Impossible de prendre une place en trop, de jouer à la place d'un autre ou de modifier un ancien coup.</p>
     <div class="how">
       <div class="how-title">💡 Comment c'est codé ?</div>
-      <p>Les <code>règles de sécurité</code> de la base vérifient : 2 places seulement, ton identifiant, ton tour, partie pas finie. Mais la base ne connaît pas les règles des échecs ! Alors <b>chaque navigateur rejoue tous les coups</b> avec ses propres règles, et déclare perdant celui qui triche. Pour le Pendu et le Mastermind, le secret est « mis sous cadenas » avec une <code>empreinte SHA-256</code> avant le début.</p>
+      <p>Les <code>règles de sécurité</code> de la base vérifient : le bon nombre de places, ton identifiant, ton tour, partie pas finie. Mais la base ne connaît pas les règles des échecs ! Alors <b>chaque navigateur rejoue tous les coups</b> avec ses propres règles, et déclare perdant celui qui triche. Pour le Pendu et le Mastermind, le secret est « mis sous cadenas » avec une <code>empreinte SHA-256</code> avant le début.</p>
     </div>
   </div>
 
@@ -397,7 +449,7 @@ footer span{color:var(--green);}
     <p class="game-desc">Sans serveur d'arbitrage, on ne peut pas tout garantir. Pour jouer entre potes, c'est largement suffisant.</p>
     <div class="how">
       <div class="how-title">💡 À savoir</div>
-      <p>Un tricheur très motivé peut bidouiller <b>son</b> navigateur. Au Pendu et au Mastermind, un maître peut mentir pendant la partie : on le découvre <b>à la fin</b> (avertissement affiché), pas avant. Un salon expire au bout de <code>24 h</code>. Tout est détaillé dans <code>MULTIJOUEUR.md</code>.</p>
+      <p>Un tricheur très motivé peut bidouiller <b>son</b> navigateur. Au Pendu et au Mastermind, un maître peut mentir pendant la partie : on le découvre <b>à la fin</b> (avertissement affiché), pas avant. Aux jeux de cartes, toutes les mains découlent de la graine du salon : quelqu'un qui fouille avec les outils du navigateur <b>peut voir tes cartes</b>. Un salon expire au bout de <code>24 h</code>. Tout est détaillé dans <code>MULTIJOUEUR.md</code>.</p>
     </div>
   </div>
 

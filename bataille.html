@@ -1,0 +1,878 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8"/>
+<title>Bataille Navale – GasGame</title>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Rajdhani:wght@400;600;700&display=swap" rel="stylesheet"/>
+<link rel="stylesheet" href="multiplayer.css">
+<style>
+:root{
+  --green:#00ff88;--dark:#020202;--card:#07110d;
+  --border:#0f2a1c;--text:#eafff5;--muted:#4a7a60;
+  --hit:#e74c3c;--amber:#f1c40f;--ship:#0f6b4b;
+  --glow:0 0 20px rgba(0,255,136,.3);
+}
+*{box-sizing:border-box;margin:0;padding:0;}
+[hidden]{display:none!important;}
+body{font-family:'Rajdhani',sans-serif;background:#020202;color:var(--text);min-height:100vh;}
+
+nav{position:sticky;top:0;z-index:100;background:rgba(2,2,2,.92);backdrop-filter:blur(10px);border-bottom:1px solid var(--border);display:flex;align-items:center;padding:0 24px;height:56px;gap:4px;}
+.nav-brand{font-family:'Share Tech Mono',monospace;color:var(--green);font-size:1.1rem;text-decoration:none;margin-right:auto;letter-spacing:2px;}
+.nav-brand span{color:#fff;}
+nav a:not(.nav-brand){color:var(--muted);text-decoration:none;font-size:.8rem;font-weight:600;letter-spacing:1px;padding:5px 10px;border:1px solid transparent;border-radius:4px;transition:.2s;text-transform:uppercase;}
+nav a:not(.nav-brand):hover{color:var(--green);border-color:var(--border);}
+.burger{display:none;background:none;border:none;color:var(--green);font-size:1.4rem;cursor:pointer;}
+@media(max-width:1020px){.nav-links{display:none;flex-direction:column;position:absolute;top:56px;left:0;right:0;background:rgba(2,2,2,.97);border-bottom:1px solid var(--border);padding:10px;gap:4px;z-index:99;}.nav-links.open{display:flex;}.burger{display:block;margin-left:auto;}}
+
+.page-header{text-align:center;padding:28px 20px 12px;}
+.page-header h1{font-family:'Share Tech Mono',monospace;color:var(--green);font-size:1.8rem;letter-spacing:4px;}
+.page-header p{color:var(--muted);font-size:.9rem;margin-top:6px;}
+
+.wrapper{display:flex;justify-content:center;padding:10px 16px 40px;gap:24px;flex-wrap:wrap;align-items:flex-start;}
+
+.panel{background:var(--card);border:1px solid var(--border);border-radius:8px;padding:20px;width:200px;}
+.panel h3{font-family:'Share Tech Mono',monospace;color:var(--green);font-size:.72rem;letter-spacing:2px;margin-bottom:12px;text-transform:uppercase;}
+label{color:var(--muted);font-size:.82rem;display:block;margin-bottom:4px;}
+select{width:100%;background:#000;border:1px solid var(--border);color:var(--text);padding:7px 10px;font-family:'Share Tech Mono',monospace;font-size:.78rem;border-radius:3px;margin-bottom:12px;appearance:none;}
+select:focus{outline:none;border-color:var(--green);}
+.btn{display:block;width:100%;background:transparent;border:1px solid var(--green);color:var(--green);font-family:'Share Tech Mono',monospace;font-size:.72rem;letter-spacing:1px;padding:9px;cursor:pointer;text-transform:uppercase;transition:.2s;border-radius:3px;margin-bottom:8px;}
+.btn:hover:not(:disabled){background:var(--green);color:#000;box-shadow:var(--glow);}
+.btn:disabled{opacity:.35;cursor:default;}
+.btn.secondary{border-color:var(--muted);color:var(--muted);}
+.btn.secondary:hover:not(:disabled){background:var(--muted);color:#000;box-shadow:none;}
+.btn.danger{border-color:var(--hit);color:var(--hit);}
+.btn.danger:hover:not(:disabled){background:var(--hit);color:#000;box-shadow:none;}
+.score-box{background:#000;border:1px solid var(--border);border-radius:3px;padding:10px;font-family:'Share Tech Mono',monospace;font-size:.72rem;color:var(--muted);margin-top:4px;line-height:2;}
+.score-box .v{color:var(--green);}
+
+/* ── ZONE DE JEU ── */
+.game-area{--cs:32px;display:flex;flex-direction:column;align-items:center;gap:14px;max-width:100%;}
+#status{font-family:'Share Tech Mono',monospace;font-size:.9rem;letter-spacing:1px;color:var(--green);text-align:center;min-height:1.3em;}
+.msg{font-family:'Share Tech Mono',monospace;font-size:.78rem;color:var(--amber);min-height:1.2em;text-align:center;}
+.hint{max-width:560px;text-align:center;color:var(--muted);font-size:.82rem;line-height:1.45;}
+
+/* ── GRILLES ── */
+.bgrid{display:grid;grid-template-columns:calc(var(--cs)*.7) repeat(10,var(--cs));gap:2px;background:var(--card);border:1px solid var(--border);border-radius:6px;padding:8px;width:max-content;max-width:100%;}
+.lab{display:flex;align-items:center;justify-content:center;font-family:'Share Tech Mono',monospace;font-size:.62rem;color:var(--muted);height:calc(var(--cs)*.7);}
+.lab.row{height:var(--cs);}
+.bc{width:var(--cs);height:var(--cs);padding:0;display:flex;align-items:center;justify-content:center;
+  background:linear-gradient(160deg,#04180f,#03100a);border:1px solid var(--border);border-radius:3px;color:var(--text);
+  font-size:calc(var(--cs)*.52);line-height:1;cursor:default;transition:background .12s,border-color .12s;font-family:inherit;}
+.bc:disabled{opacity:1;}
+.bc.ship{background:var(--ship);border-color:var(--green);box-shadow:inset 0 0 6px rgba(0,255,136,.35);}
+.bc.sunk{background:#5a1d18;border-color:var(--hit);box-shadow:inset 0 0 6px rgba(231,76,60,.45);}
+.bc.hit::after{content:'💥';}
+.bc.miss::after{content:'◌';color:#7fd6ad;font-size:calc(var(--cs)*.6);}
+.bc.pending{animation:blink .5s infinite alternate;background:rgba(241,196,15,.18);border-color:var(--amber);}
+.bc.reveal{background:rgba(241,196,15,.16);border-color:var(--amber);}
+.bc.fire{cursor:crosshair;}
+.bc.fire:hover,.bc.fire:focus-visible{background:rgba(0,255,136,.16);border-color:var(--green);outline:none;}
+.bc.place{cursor:pointer;}
+.bc.pv-ok{background:rgba(0,255,136,.38);border-color:var(--green);}
+.bc.pv-bad{background:rgba(231,76,60,.45);border-color:var(--hit);}
+.bc.sel{box-shadow:inset 0 0 0 2px var(--amber);}
+@keyframes blink{from{opacity:1;}to{opacity:.45;}}
+
+.boards{display:flex;gap:22px;justify-content:center;flex-wrap:wrap;align-items:flex-start;}
+.board-box h4{font-family:'Share Tech Mono',monospace;color:var(--green);font-size:.72rem;letter-spacing:2px;text-transform:uppercase;margin-bottom:8px;text-align:center;}
+
+/* ── PLACEMENT ── */
+.place-wrap{display:flex;gap:22px;justify-content:center;flex-wrap:wrap;align-items:flex-start;}
+.palette{display:flex;flex-direction:column;gap:6px;min-width:210px;}
+.palette h4{font-family:'Share Tech Mono',monospace;color:var(--green);font-size:.72rem;letter-spacing:2px;text-transform:uppercase;margin-bottom:2px;}
+.ship-btn{display:flex;align-items:center;justify-content:space-between;gap:10px;background:#000;border:1px solid var(--border);color:var(--text);border-radius:4px;padding:7px 10px;font-family:'Rajdhani',sans-serif;font-size:.95rem;font-weight:600;cursor:pointer;text-align:left;}
+.ship-btn:hover{border-color:var(--green);}
+.ship-btn.sel{border-color:var(--amber);box-shadow:0 0 10px rgba(241,196,15,.3);}
+.ship-btn.done{color:var(--muted);}
+.ship-btn.done .pips i{background:var(--muted);}
+.pips{display:inline-flex;gap:2px;}
+.pips i{display:block;width:10px;height:10px;border-radius:2px;background:var(--green);}
+.place-btns{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:6px;}
+.place-btns .btn{margin:0;padding:8px 4px;}
+.place-btns .btn.wide{grid-column:1/-1;}
+.orient{font-family:'Share Tech Mono',monospace;font-size:.72rem;color:var(--muted);text-align:center;margin-top:4px;}
+
+/* ── INFOS ── */
+.side{display:flex;flex-direction:column;gap:12px;min-width:210px;max-width:260px;}
+.side .card{background:var(--card);border:1px solid var(--border);border-radius:6px;padding:10px 12px;}
+.side h4{font-family:'Share Tech Mono',monospace;color:var(--green);font-size:.68rem;letter-spacing:2px;text-transform:uppercase;margin-bottom:6px;}
+.fleet-list{list-style:none;display:flex;flex-direction:column;gap:3px;font-size:.92rem;}
+.fleet-list li{display:flex;justify-content:space-between;gap:8px;}
+.fleet-list li.dead{color:var(--hit);text-decoration:line-through;}
+.log{list-style:none;font-family:'Share Tech Mono',monospace;font-size:.68rem;color:var(--muted);display:flex;flex-direction:column;gap:2px;}
+.log li:first-child{color:var(--text);}
+.log .h{color:var(--hit);}
+.stats{font-family:'Share Tech Mono',monospace;font-size:.72rem;color:var(--muted);line-height:1.7;}
+.stats b{color:var(--green);font-weight:normal;}
+#verif{display:flex;flex-direction:column;gap:6px;max-width:560px;}
+.vline{font-size:.88rem;padding:7px 10px;border-radius:4px;border:1px solid var(--border);line-height:1.35;}
+.vline.ok{border-color:rgba(0,255,136,.45);color:var(--green);}
+.vline.bad{border-color:var(--hit);color:#ff8f84;background:rgba(231,76,60,.08);}
+.vline.wait{color:var(--muted);}
+.lost{max-width:560px;border:1px solid var(--hit);background:rgba(231,76,60,.08);color:#ff8f84;border-radius:6px;padding:10px 12px;font-size:.9rem;line-height:1.4;text-align:center;}
+.lost .btn{margin:8px auto 0;max-width:220px;}
+#passBtn{max-width:320px;}
+
+/* ── ÉCRAN DE PASSAGE (2 joueurs sur le même écran) ── */
+.cover{position:fixed;inset:0;z-index:300;background:#020202;display:flex;align-items:center;justify-content:center;padding:20px;}
+.cover-box{max-width:420px;text-align:center;border:1px solid var(--green);border-radius:10px;padding:26px;background:var(--card);box-shadow:var(--glow);}
+.cover-box h2{font-family:'Share Tech Mono',monospace;color:var(--green);font-size:1.1rem;letter-spacing:2px;margin-bottom:10px;}
+.cover-box p{color:var(--muted);line-height:1.5;margin-bottom:16px;}
+
+@media(max-width:700px){
+  .game-area{--cs:min(34px,calc((100vw - 64px)/11));}
+  .boards{flex-direction:column;align-items:center;gap:14px;}
+  .side{max-width:100%;width:100%;}
+  .palette{width:100%;}
+}
+</style>
+<style>/* menu à 8 jeux */
+.nav-links a{white-space:nowrap;}
+@media(min-width:1021px) and (max-width:1400px){nav{padding-left:14px;padding-right:14px;}nav .nav-links{gap:2px;}nav .nav-links a{padding:5px 6px;font-size:.72rem;letter-spacing:0;}}
+</style>
+</head>
+<body>
+
+<nav>
+  <a class="nav-brand" href="index.html">GAS<span>GAME</span></a>
+  <button class="burger" onclick="document.getElementById('nl').classList.toggle('open')">☰</button>
+  <div class="nav-links" id="nl">
+    <a href="morpion.html">Morpion</a>
+    <a href="mastermind.html">Mastermind</a>
+    <a href="puissance4.html">Puissance 4</a>
+    <a href="pendu.html">Pendu</a>
+    <a href="echecs_dames.html">Échecs & Dames</a>
+    <a href="bataille.html" style="color:var(--green)">Bataille Navale</a>
+    <a href="colonnes.html">Colonnes</a>
+    <a href="couleurs.html">Couleurs</a>
+  </div>
+</nav>
+
+<div class="page-header">
+  <h1>BATAILLE NAVALE</h1>
+  <p>Cache ta flotte, devine celle de l'adversaire et coule-la en premier</p>
+</div>
+
+<div class="wrapper">
+  <div class="panel solo-only">
+    <h3>// Config</h3>
+    <label for="modeSelect">Mode</label>
+    <select id="modeSelect" onchange="init()">
+      <option value="bot">Vs Bot</option>
+      <option value="pvp">2 Joueurs (même écran)</option>
+      <option value="online">🌐 En ligne</option>
+    </select>
+    <label for="diffSelect">Difficulté du bot</label>
+    <select id="diffSelect" onchange="init()">
+      <option value="easy">Facile</option>
+      <option value="normal" selected>Moyen</option>
+      <option value="hard">Difficile</option>
+    </select>
+    <button class="btn" onclick="init()">Nouvelle partie</button>
+    <button class="btn secondary" onclick="resetScore()">Reset score</button>
+    <h3 style="margin-top:14px;">// Score</h3>
+    <div class="score-box">
+      <span id="n1">Toi</span> : <span class="v" id="s1">0</span><br>
+      <span id="n2">Bot</span> : <span class="v" id="s2">0</span>
+    </div>
+  </div>
+
+  <div class="game-area" id="area">
+    <div id="status">Place ta flotte</div>
+    <div class="msg" id="msg" aria-live="polite"></div>
+
+    <!-- Phase 1 : placement de la flotte -->
+    <div id="placeBox" class="place-wrap">
+      <div class="board-box">
+        <h4 id="placeTitle">Ta flotte</h4>
+        <div class="bgrid" id="gridPlace"></div>
+      </div>
+      <div class="palette">
+        <h4>// Navires</h4>
+        <div id="palette"></div>
+        <div class="orient" id="orient"></div>
+        <div class="place-btns">
+          <button class="btn secondary" id="btnRot" type="button">↻ Rotation (R)</button>
+          <button class="btn secondary" id="btnRand" type="button">🎲 Aléatoire</button>
+          <button class="btn secondary" id="btnClear" type="button">✕ Tout effacer</button>
+          <button class="btn wide" id="btnOk" type="button" disabled>✔ Valider la flotte</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Phase 2 : la bataille -->
+    <div id="playBox" hidden>
+      <div class="boards">
+        <div class="board-box">
+          <h4>🎯 Tirs sur la flotte adverse</h4>
+          <div class="bgrid" id="gridShots"></div>
+        </div>
+        <div class="board-box">
+          <h4>🚢 Ma flotte</h4>
+          <div class="bgrid" id="gridMine"></div>
+        </div>
+        <div class="side">
+          <div class="card"><h4>Navires adverses</h4><ul class="fleet-list" id="listOpp"></ul></div>
+          <div class="card"><h4>Ma flotte</h4><ul class="fleet-list" id="listMine"></ul></div>
+          <div class="card"><h4>Mes tirs</h4><div class="stats" id="stats"></div></div>
+          <div class="card"><h4>Journal</h4><ul class="log" id="log"></ul></div>
+        </div>
+      </div>
+    </div>
+
+    <button class="btn" id="passBtn" type="button" hidden>Passer l'appareil</button>
+    <div class="lost" id="lost" hidden>
+      ⚠ Ta flotte n'est plus enregistrée dans ce navigateur : impossible de répondre aux tirs de l'adversaire.
+      <button class="btn danger" type="button" onclick="GasMP.leave({confirm:true})">Abandonner la partie</button>
+    </div>
+    <div id="verif" aria-live="polite"></div>
+    <p class="hint" id="hint"></p>
+  </div>
+</div>
+
+<!-- Écran de passage : cache tout entre deux joueurs -->
+<div class="cover" id="cover" hidden role="dialog" aria-modal="true" aria-labelledby="coverTitle">
+  <div class="cover-box">
+    <h2 id="coverTitle"></h2>
+    <p id="coverText"></p>
+    <button class="btn" id="coverBtn" type="button"></button>
+  </div>
+</div>
+
+<script src="firebase-config.js"></script>
+<script src="multiplayer.js"></script>
+<script>
+/* =====================================================================
+   BATAILLE NAVALE — comment c'est codé
+   1. Les RÈGLES sont des fonctions pures (sans écran) : placement de la flotte,
+      réponse à un tir, et un "protocole" tir / réponse (newProto, protoLegal, protoApply).
+      Le solo, le 2 joueurs et le mode en ligne utilisent exactement les mêmes.
+   2. En ligne, personne ne connaît la flotte de l'autre : chaque joueur publie
+      l'empreinte (hash SHA-256) de sa grille AVANT de tirer ; à chaque tir reçu,
+      son navigateur répond tout seul (raté / touché / coulé) ; à la fin les deux
+      flottes sont révélées et chacun vérifie que les réponses étaient honnêtes.
+   ===================================================================== */
+
+/* ───────────── 1. RÈGLES (pures) ───────────── */
+const SIZE = 10, CELLS = 100;
+const SHIPS = [
+  {name:'Porte-avions', len:5}, {name:'Croiseur', len:4}, {name:'Contre-torpilleur', len:3},
+  {name:'Sous-marin', len:3}, {name:'Torpilleur', len:2}
+];
+const TOTAL = SHIPS.reduce((t, s) => t + s.len, 0);          // 17 cases de navire
+const cellName = i => 'ABCDEFGHIJ'[i % SIZE] + (Math.floor(i / SIZE) + 1);   // 0 -> A1, 99 -> J10
+
+// Cases d'un navire de longueur len dont la 1re case est (x0,y0) ; null si ça dépasse de la grille
+function shipCells(x0, y0, len, horiz) {
+  const out = [];
+  for (let k = 0; k < len; k++) {
+    const x = x0 + (horiz ? k : 0), y = y0 + (horiz ? 0 : k);
+    if (x >= SIZE || y >= SIZE) return null;
+    out.push(y * SIZE + x);
+  }
+  return out;
+}
+
+// Une flotte = texte de 100 caractères : '0' = eau, '1'..'5' = numéro du navire (indice + 1)
+function fleetString(cellsByShip) {
+  const g = Array(CELLS).fill('0');
+  cellsByShip.forEach((cells, k) => { if (cells) cells.forEach(i => { g[i] = String(k + 1); }); });
+  return g.join('');
+}
+function cellsOfShip(grid, k) {
+  const out = [];
+  for (let i = 0; i < CELLS; i++) if (grid[i] === String(k + 1)) out.push(i);
+  return out;
+}
+// Vérifie qu'un texte est bien une flotte valide (5 navires droits, bonnes tailles). Sert aussi à contrôler la flotte révélée.
+function parseFleet(grid) {
+  if (typeof grid !== 'string' || !/^[0-5]{100}$/.test(grid)) return {ok:false, err:'format invalide'};
+  for (let k = 0; k < SHIPS.length; k++) {
+    const cells = cellsOfShip(grid, k), len = SHIPS[k].len;
+    if (cells.length !== len) return {ok:false, err:SHIPS[k].name + ' : mauvaise taille'};
+    const horiz = cells.every(i => Math.floor(i / SIZE) === Math.floor(cells[0] / SIZE)) && cells.every((i, n) => i === cells[0] + n);
+    const vert = cells.every((i, n) => i === cells[0] + n * SIZE);
+    if (!horiz && !vert) return {ok:false, err:SHIPS[k].name + ' : pas en ligne droite'};
+  }
+  return {ok:true};
+}
+// Placement aléatoire valide (rnd = fonction de tirage, pour les tests)
+function randomFleet(rnd) {
+  rnd = rnd || Math.random;
+  for (;;) {                                                   // on recommence si un navire ne trouve pas de place (très rare)
+    const used = new Set(), placed = [];
+    let fail = false;
+    for (let k = 0; k < SHIPS.length && !fail; k++) {
+      let ok = false;
+      for (let t = 0; t < 200 && !ok; t++) {
+        const horiz = rnd() < .5;
+        const cells = shipCells(Math.floor(rnd() * SIZE), Math.floor(rnd() * SIZE), SHIPS[k].len, horiz);
+        if (cells && !cells.some(i => used.has(i))) { cells.forEach(i => used.add(i)); placed[k] = cells; ok = true; }
+      }
+      if (!ok) fail = true;
+    }
+    if (!fail) return fleetString(placed);
+  }
+}
+
+// Réponse du DÉFENSEUR à un tir en case c. prior = cases déjà visées avant ce tir.
+// → {a:'m'} raté · {a:'h'} touché · {a:'k<N>'} touché-coulé du navire N · + e:1 si c'était le dernier navire
+function answerFor(grid, prior, c) {
+  const v = grid[c];
+  if (v === '0') return {a:'m'};
+  const id = Number(v) - 1;
+  const hit = new Set(prior); hit.add(c);
+  if (!cellsOfShip(grid, id).every(i => hit.has(i))) return {a:'h'};
+  const all = SHIPS.every((_, k) => cellsOfShip(grid, k).every(i => hit.has(i)));
+  return all ? {a:'k' + id, e:1} : {a:'k' + id};
+}
+
+/* ── Protocole tir / réponse ──
+   A tire, B répond (puis B tire), A répond (puis A tire)…  Un coup = un tir {c} ou une réponse {a, e?}.
+   P.sh[s]   : tirs de la place s (c = case, a = réponse reçue ou null tant qu'elle n'est pas arrivée)
+   P.sunk[s] : navires DE s annoncés coulés par s    ·    P.hits[s] : touches annoncées par s sur sa flotte */
+function newProto() {
+  return {phase:'shoot', actor:1, sh:{1:[], 2:[]}, sunk:{1:[], 2:[]}, hits:{1:0, 2:0}, log:[], over:false, winner:0};
+}
+// d vient du réseau : on contrôle tout (forme, types, bornes, tour, cohérence)
+function protoLegal(P, d, seat) {
+  if (!P || P.over || !d || typeof d !== 'object' || (seat !== 1 && seat !== 2)) return false;
+  const keys = Object.keys(d);
+  if (keys.length === 1 && keys[0] === 'c') {                                     // ── un tir
+    return P.phase === 'shoot' && P.actor === seat && Number.isInteger(d.c) && d.c >= 0 && d.c < CELLS &&
+           !P.sh[seat].some(s => s.c === d.c);
+  }
+  if (keys.includes('a') && (keys.length === 1 || (keys.length === 2 && keys.includes('e')))) {   // ── une réponse
+    if (P.phase !== 'answer' || P.actor !== seat) return false;
+    const a = d.a;
+    if (typeof a !== 'string' || !/^(m|h|k[0-4])$/.test(a)) return false;
+    const sunk = P.sunk[seat].slice();
+    if (a[0] === 'k') { const n = Number(a[1]); if (sunk.includes(n)) return false; sunk.push(n); }
+    const hits = P.hits[seat] + (a === 'm' ? 0 : 1);
+    if (hits > TOTAL) return false;                                               // pas plus de 17 touches possibles
+    if (sunk.reduce((t, n) => t + SHIPS[n].len, 0) > hits) return false;          // un navire coulé = toutes ses cases touchées
+    const last = sunk.length === SHIPS.length;                                    // 5e navire coulé : c'est la fin
+    if (last) return d.e === 1 && hits === TOTAL;
+    return !('e' in d) && hits < TOTAL;
+  }
+  return false;
+}
+function protoApply(P, d, seat) {
+  if ('c' in d) {                                                                  // tir : la main passe au défenseur, qui doit répondre
+    P.sh[seat].push({c:d.c, a:null, e:0});
+    P.phase = 'answer'; P.actor = 3 - seat;
+    return {next:3 - seat};
+  }
+  const att = 3 - seat, shot = P.sh[att].find(s => s.a === null);                  // réponse : elle concerne le tir en attente
+  shot.a = d.a; shot.e = d.e ? 1 : 0;
+  if (d.a !== 'm') P.hits[seat]++;
+  if (d.a[0] === 'k') P.sunk[seat].push(Number(d.a[1]));
+  P.log.push({by:att, c:shot.c, a:d.a});
+  P.phase = 'shoot'; P.actor = seat;                                               // celui qui vient de répondre tire à son tour
+  if (d.e) { P.over = true; P.winner = att; return {next:seat, result:{winner:att}}; }
+  return {next:seat};
+}
+const sayAnswer = a => a === 'm' ? 'raté' : a === 'h' ? 'touché' : 'touché-coulé (' + SHIPS[Number(a[1])].name + ')';
+
+/* ───────────── 2. BOT (3 niveaux) ───────────── */
+// Connaissance du bot sur la flotte adverse : 0 inconnu · 1 raté · 2 touché (navire pas encore coulé) · 3 touché d'un navire coulé
+function newBot() { return {st:Array(CELLS).fill(0), remain:[0, 1, 2, 3, 4]}; }
+function botLearn(bot, c, a) {
+  bot.st[c] = a === 'm' ? 1 : 2;
+  if (a[0] !== 'k') return;
+  const k = Number(a[1]), len = SHIPS[k].len;
+  bot.remain = bot.remain.filter(n => n !== k);
+  const x = c % SIZE, y = Math.floor(c / SIZE);
+  for (const horiz of [true, false]) {                                              // quelle ligne de `len` cases touchées contient c ? on la marque "coulée"
+    for (let o = 0; o < len; o++) {
+      const cells = shipCells(horiz ? x - o : x, horiz ? y : y - o, len, horiz);
+      if (x - o < 0 && horiz || y - o < 0 && !horiz || !cells) continue;
+      if (cells.every(i => bot.st[i] === 2)) { cells.forEach(i => { bot.st[i] = 3; }); return; }
+    }
+  }
+}
+function botChoose(bot, level, rnd) {
+  rnd = rnd || Math.random;
+  const pick = list => list[Math.floor(rnd() * list.length)];
+  const free = [];
+  for (let i = 0; i < CELLS; i++) if (bot.st[i] === 0) free.push(i);
+  const hits = [];
+  for (let i = 0; i < CELLS; i++) if (bot.st[i] === 2) hits.push(i);
+  const nb = i => {                                                                  // voisins haut/bas/gauche/droite encore inconnus
+    const x = i % SIZE, y = Math.floor(i / SIZE), out = [];
+    if (x > 0) out.push(i - 1); if (x < SIZE - 1) out.push(i + 1);
+    if (y > 0) out.push(i - SIZE); if (y < SIZE - 1) out.push(i + SIZE);
+    return out.filter(j => bot.st[j] === 0);
+  };
+
+  if (level === 'easy') return pick(free);
+
+  if (level === 'normal') {
+    if (hits.length) {                                                               // poursuite : on tape autour des touches, en prolongeant une ligne si on en a une
+      const score = new Map();
+      for (const h of hits) for (const j of nb(h)) {
+        const d = j - h;                                                             // direction
+        const aligned = bot.st[h - d] === 2 || bot.st[h + d] === 2 && false;         // une touche juste derrière h dans cette direction ?
+        score.set(j, (score.get(j) || 0) + 1 + (aligned ? 5 : 0));
+      }
+      if (score.size) { const best = Math.max(...score.values()); return pick([...score].filter(e => e[1] === best).map(e => e[0])); }
+    }
+    const parity = free.filter(i => (i % SIZE + Math.floor(i / SIZE)) % 2 === 0);    // chasse en damier : un navire de 2 cases touche forcément une case sur deux
+    return pick(parity.length ? parity : free);
+  }
+
+  // difficile : on compte, pour chaque case, le nombre de façons de poser les navires restants qui passent par elle
+  const dens = Array(CELLS).fill(0);
+  for (const k of bot.remain) {
+    for (const horiz of [true, false]) for (let y = 0; y < SIZE; y++) for (let x = 0; x < SIZE; x++) {
+      const cells = shipCells(x, y, SHIPS[k].len, horiz);
+      if (!cells || cells.some(i => bot.st[i] === 1 || bot.st[i] === 3)) continue;   // un raté ou un navire coulé empêche ce placement
+      const cover = cells.filter(i => bot.st[i] === 2).length;
+      if (hits.length && !cover) continue;                                            // en mode poursuite, seuls comptent les placements qui couvrent une touche
+      const w = hits.length ? Math.pow(8, cover) : 1;
+      cells.forEach(i => { if (bot.st[i] === 0) dens[i] += w; });
+    }
+  }
+  let best = 0;
+  free.forEach(i => { if (dens[i] > best) best = dens[i]; });
+  const top = free.filter(i => dens[i] === best);
+  return pick(top.length ? top : free);
+}
+
+/* ───────────── 3. ÉTAT DE LA PAGE ───────────── */
+let BOT_DELAY = 650;                    // ms de "réflexion" du bot (les tests le mettent à 0)
+let mode = 'bot', level = 'normal';
+let P = null;                           // état du protocole de la partie en cours
+let stage = 'place';                    // 'place' (placement) · 'play' (bataille) · 'over'
+let fleets = {1:null, 2:null};          // solo / 2 joueurs : les deux flottes (texte de 100 car.)
+let viewer = 1;                         // place de celui qui regarde l'écran (2 joueurs : change à chaque passage)
+let plc = null;                         // brouillon de placement : {cells:[…5], sel, horiz, pv}
+let bot = null, busy = false;           // bot + "le bot réfléchit"
+let hot = {locked:false};               // 2 joueurs : tir fait, on attend « Passer l'appareil »
+let lastMsg = '';                       // résultat du dernier tir (message à l'écran)
+let score = {p1:0, p2:0};
+// Mode en ligne
+const ol = {on:false, id:'', seat:0, my:null, commits:{}, revealed:{}, fleetRev:{}, verdict:{}, answering:false, committing:false, committed:false, revSent:false, endText:''};
+
+const $ = id => document.getElementById(id);
+const modeSel = $('modeSelect'), diffSel = $('diffSelect');
+const isOnline = () => mode === 'online' && ol.on;
+const mySeat = () => isOnline() ? ol.seat : viewer;
+const nameOf = s => isOnline() ? GasMP.name(s) : mode === 'bot' ? (s === 1 ? 'Toi' : 'Bot') : 'Joueur ' + s;
+const myGrid = () => isOnline() ? (ol.my && ol.my.grid) : fleets[mySeat()];
+
+function loadScore() { try { const s = JSON.parse(localStorage.getItem('bataille_score')); if (s) score = s; } catch (e) {} }
+function saveScore() { try { localStorage.setItem('bataille_score', JSON.stringify(score)); } catch (e) {} }
+function resetScore() { score = {p1:0, p2:0}; saveScore(); renderScore(); }
+function renderScore() {
+  $('n1').textContent = mode === 'pvp' ? 'Joueur 1' : 'Toi'; $('n2').textContent = mode === 'pvp' ? 'Joueur 2' : 'Bot';
+  $('s1').textContent = score.p1; $('s2').textContent = score.p2;
+}
+
+/* ───────────── 4. PLACEMENT ───────────── */
+const newPlc = () => ({cells:Array(SHIPS.length).fill(null), sel:0, horiz:true, pv:null});
+const occupant = i => plc.cells.findIndex(c => c && c.includes(i));
+const nextFree = () => plc.cells.findIndex(c => !c);
+const placedAll = () => plc.cells.every(c => !!c);
+function flash(t) { $('msg').textContent = t; clearTimeout(flash.t); flash.t = setTimeout(() => { $('msg').textContent = ''; }, 2500); }
+
+function previewAt(i) {                                                              // aperçu vert/rouge du navire sélectionné dont la 1re case serait i
+  if (plc.sel < 0) return null;
+  const cells = shipCells(i % SIZE, Math.floor(i / SIZE), SHIPS[plc.sel].len, plc.horiz);
+  if (!cells) return {cells:shipCells(i % SIZE, Math.floor(i / SIZE), 1, true), ok:false, partial:true};
+  return {cells, ok:!cells.some(c => occupant(c) >= 0)};
+}
+function placeAt(i) {
+  const occ = occupant(i);
+  if (occ >= 0) { plc.cells[occ] = null; plc.sel = occ; renderPlace(); return; }       // clic sur un navire posé : on le reprend
+  if (plc.sel < 0) return;
+  const pv = previewAt(i);
+  if (!pv || !pv.ok || pv.partial) { flash('Le navire ne rentre pas ici.'); return; }
+  plc.cells[plc.sel] = pv.cells; plc.sel = nextFree(); plc.pv = null;
+  renderPlace();
+}
+function rotate() { plc.horiz = !plc.horiz; plc.pv = null; renderPlace(); }
+function randomPlacement() {
+  const g = randomFleet();
+  plc.cells = SHIPS.map((_, k) => cellsOfShip(g, k)); plc.sel = -1; plc.pv = null;
+  renderPlace();
+}
+function clearPlacement() { plc = newPlc(); renderPlace(); }
+
+function validatePlacement() {
+  if (!plc || !placedAll()) return;
+  const grid = fleetString(plc.cells);
+  if (isOnline()) { commitOnline(grid); return; }
+  fleets[viewer] = grid;
+  if (mode === 'bot') { fleets[2] = randomFleet(); bot = newBot(); beginPlay(); }
+  else if (viewer === 1) {                                                           // 2 joueurs : au tour du joueur 2 de placer
+    viewer = 2; plc = newPlc();
+    showCover('Joueur 2 : à toi de placer ta flotte', 'Joueur 1, ne regarde plus l’écran ! Passe l’appareil au joueur 2.', 'Je suis le joueur 2', render);
+  } else {
+    viewer = 1;
+    showCover('Tout est prêt !', 'Passe l’appareil au joueur 1 : c’est lui qui tire en premier.', 'Je suis le joueur 1', beginPlay);
+  }
+}
+
+/* ───────────── 5. PARTIE SOLO / 2 JOUEURS ───────────── */
+function init() {
+  mode = modeSel.value; level = diffSel.value;
+  // "En ligne" : on ouvre la fenêtre de salon au lieu de lancer une partie locale
+  if (mode === 'online') { if (!GasMP.active()) GasMP.open('bataille'); return; }
+  newLocalGame();
+}
+function newLocalGame() {
+  ol.on = false; busy = false; hot = {locked:false}; lastMsg = '';
+  P = newProto(); fleets = {1:null, 2:null}; plc = newPlc(); bot = null; stage = 'place'; viewer = 1;
+  hideCover(); renderScore(); render();
+  if (mode === 'pvp') showCover('Bataille à deux sur le même écran', 'Joueur 1, prends l’appareil pour placer ta flotte. Joueur 2, ne regarde pas l’écran !', 'Je suis le joueur 1', render);
+}
+function beginPlay() {
+  hideCover();
+  P = newProto(); stage = 'play'; viewer = 1; busy = false; hot = {locked:false}; lastMsg = '';
+  render();
+}
+function canFireLocal() {
+  return stage === 'play' && !busy && !hot.locked && P.phase === 'shoot' && P.actor === viewer && !(mode === 'bot' && viewer === 2);
+}
+function fire(c) {                                                                     // clic sur la grille de tir
+  if (isOnline()) { if (GasMP.canPlay() && protoLegal(P, {c}, ol.seat)) GasMP.send({c}); return; }
+  if (!canFireLocal() || !protoLegal(P, {c}, viewer)) return;
+  shootLocal(viewer, c);
+}
+// Un tir local : on l'applique, le défenseur (dont on connaît la flotte) répond aussitôt, puis la main passe
+function shootLocal(seat, c) {
+  const prior = P.sh[seat].map(s => s.c);
+  protoApply(P, {c}, seat);
+  const ans = answerFor(fleets[3 - seat], prior, c);
+  protoApply(P, ans, 3 - seat);
+  if (seat === 1 && bot) botLearnSafe(null);
+  lastMsg = nameOf(seat) + ' → ' + cellName(c) + ' : ' + sayAnswer(ans.a) + (ans.e ? ' — flotte coulée !' : '');
+  if (P.over) { endLocal(seat); return; }
+  if (mode === 'bot') { busy = true; setTimeout(botTurn, BOT_DELAY); }
+  else hot.locked = true;
+  render();
+}
+function botLearnSafe() {}                                                             // (réservé : le bot n'apprend que de SES tirs)
+function botTurn() {
+  if (mode !== 'bot' || stage !== 'play' || !P || P.over || isOnline()) { busy = false; return; }
+  const c = botChoose(bot, level);
+  const prior = P.sh[2].map(s => s.c);
+  protoApply(P, {c}, 2);
+  const ans = answerFor(fleets[1], prior, c);
+  protoApply(P, ans, 1);
+  botLearn(bot, c, ans.a);
+  lastMsg = 'Bot → ' + cellName(c) + ' : ' + sayAnswer(ans.a) + (ans.e ? ' — ta flotte est coulée !' : '');
+  busy = false;
+  if (P.over) { endLocal(2); return; }
+  render();
+}
+function endLocal(winnerSeat) {
+  stage = 'over'; busy = false; hot.locked = false;
+  if (winnerSeat === 1) score.p1++; else score.p2++;
+  saveScore(); renderScore();
+  lastMsg = mode === 'bot' ? (winnerSeat === 1 ? '🏆 Victoire ! Tous les navires du bot sont coulés.' : '💀 Défaite : le bot a coulé toute ta flotte.')
+                           : '🏆 ' + nameOf(winnerSeat) + ' gagne : tous les navires adverses sont coulés !';
+  render();
+}
+function passDevice() {                                                                 // 2 joueurs : on cache l'écran avant de passer l'appareil
+  if (!hot.locked) return;
+  const next = P.actor;
+  viewer = next; hot.locked = false;
+  showCover('Passe l’appareil au joueur ' + next, 'Le joueur ' + (3 - next) + ' ne doit plus regarder l’écran.', 'Je suis le joueur ' + next, render);
+  render();
+}
+
+/* ───────────── 6. EN LIGNE ───────────── */
+const FLEET_KEY = 'bataille_fleet_';
+function loadFleet(id) {                                                                // flotte sauvegardée pour ce salon (reprise après rechargement)
+  try { const o = JSON.parse(localStorage.getItem(FLEET_KEY + id)); if (o && parseFleet(o.grid).ok && /^[0-9a-f]{32}$/.test(o.salt)) return o; } catch (e) {}
+  return null;
+}
+function saveFleet(id, o) {
+  try {
+    localStorage.setItem(FLEET_KEY + id, JSON.stringify(o));
+    const idx = JSON.parse(localStorage.getItem('bataille_fleet_index') || '[]').filter(x => x !== id); idx.push(id);
+    while (idx.length > 8) localStorage.removeItem(FLEET_KEY + idx.shift());              // on ne garde que les 8 derniers salons
+    localStorage.setItem('bataille_fleet_index', JSON.stringify(idx));
+  } catch (e) {}
+}
+function commitOnline(grid) {
+  const o = {grid, salt:GasMP.randomHex(16)};
+  saveFleet(ol.id, o);                                                                  // sauvegarde AVANT l'envoi : on pourra reprendre après un plantage
+  ol.my = o; stage = 'play';
+  render();
+  tryCommit();
+}
+function tryCommit() {
+  if (!ol.my || ol.committed || ol.committing || GasMP.hasSecret(ol.seat) || (P && P.over)) { if (ol.my && GasMP.hasSecret(ol.seat)) ol.committed = true; return; }
+  ol.committing = true;
+  GasMP.secretCommit(ol.my.grid, ol.my.salt)
+    .then(() => { ol.committed = true; })
+    .catch(e => GasMP.toast('Engagement de la flotte impossible : ' + (e && e.message || e), 'err'))
+    .then(() => { ol.committing = false; queueRender(); });
+}
+function tryAnswer() {                                                                  // le défenseur répond tout seul au tir de l'adversaire
+  if (!P || P.over || P.phase !== 'answer' || P.actor !== ol.seat || ol.answering || !GasMP.canPlay() || !ol.my) return;
+  const shots = P.sh[3 - ol.seat], last = shots[shots.length - 1];
+  const ans = answerFor(ol.my.grid, shots.slice(0, -1).map(s => s.c), last.c);
+  ol.answering = true;
+  Promise.resolve(GasMP.send(ans)).catch(() => {}).then(() => { ol.answering = false; });
+}
+const fleetLost = () => isOnline() && stage !== 'place' && !ol.my && P && !P.over && P.phase === 'answer' && P.actor === ol.seat;
+
+// Contrôle d'une flotte révélée : l'empreinte correspond-elle, le placement est-il valide, chaque réponse annoncée était-elle vraie ?
+function checkRevealed(grid, seat) {
+  const f = parseFleet(grid);
+  if (!f.ok) return 'la flotte révélée n’est pas un placement valide (' + f.err + ')';
+  const prior = [];
+  for (const s of P.sh[3 - seat]) {
+    if (s.a === null) break;
+    const exp = answerFor(grid, prior, s.c);
+    if (exp.a !== s.a) return 'en ' + cellName(s.c) + ' il a annoncé « ' + sayAnswer(s.a) + ' » alors que la réponse exacte était « ' + sayAnswer(exp.a) + ' »';
+    if (!!exp.e !== !!s.e) return exp.e ? 'il n’a pas annoncé que tous ses navires étaient coulés' : 'il a annoncé la fin de partie alors qu’il lui restait un navire';
+    prior.push(s.c);
+  }
+  return '';
+}
+async function verifyRevealed(seat, r) {
+  let hashOk = false;
+  try { hashOk = await GasMP.verify(r.w, r.s, ol.commits[seat]); } catch (e) {}
+  if (!isOnline() || ol.revealed[seat] !== r) return;                                    // on a changé de salon entre-temps
+  let why = hashOk ? checkRevealed(r.w, seat) : 'l’empreinte publiée avant la partie ne correspond pas à la flotte révélée';
+  if (hashOk && !why) ol.fleetRev[seat] = r.w;
+  ol.verdict[seat] = {ok:!why, why};
+  if (why) GasMP.warn('Triche détectée chez ' + nameOf(seat) + ' : ' + why);
+  render();
+}
+
+let renderTimer = null;
+function queueRender() { clearTimeout(renderTimer); renderTimer = setTimeout(render, 0); }   // regroupe les rendus (rejeu de nombreux coups)
+
+/* ───────────── 7. AFFICHAGE ───────────── */
+function buildGrid(el, onCell, onHover) {
+  el.textContent = ''; el.cells = [];
+  el.setAttribute('role', 'group');
+  el.append(Object.assign(document.createElement('div'), {className:'lab'}));
+  for (let x = 0; x < SIZE; x++) el.append(Object.assign(document.createElement('div'), {className:'lab', textContent:'ABCDEFGHIJ'[x]}));
+  for (let y = 0; y < SIZE; y++) {
+    el.append(Object.assign(document.createElement('div'), {className:'lab row', textContent:String(y + 1)}));
+    for (let x = 0; x < SIZE; x++) {
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'bc'; b.dataset.i = y * SIZE + x; b.disabled = true;
+      b.setAttribute('aria-label', cellName(y * SIZE + x));
+      el.append(b); el.cells.push(b);
+    }
+  }
+  el.addEventListener('click', ev => { const b = ev.target.closest('.bc'); if (b && !b.disabled && onCell) onCell(Number(b.dataset.i)); });
+  if (onHover) {
+    el.addEventListener('mouseover', ev => { const b = ev.target.closest('.bc'); if (b) onHover(Number(b.dataset.i)); });
+    el.addEventListener('mouseleave', () => onHover(-1));
+  }
+}
+
+function renderPlace() {
+  const g = $('gridPlace'), pv = plc.pv;
+  g.cells.forEach((b, i) => {
+    const occ = occupant(i);
+    let cls = 'bc place' + (occ >= 0 ? ' ship' : '');
+    if (pv && pv.cells && pv.cells.includes(i)) cls += pv.ok ? ' pv-ok' : ' pv-bad';
+    b.className = cls; b.disabled = false;
+  });
+  $('palette').textContent = '';
+  SHIPS.forEach((s, k) => {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'ship-btn' + (plc.sel === k ? ' sel' : '') + (plc.cells[k] ? ' done' : '');
+    b.setAttribute('aria-label', s.name + ', ' + s.len + ' cases' + (plc.cells[k] ? ', posé (cliquer pour le reprendre)' : ''));
+    const pips = document.createElement('span'); pips.className = 'pips';
+    for (let n = 0; n < s.len; n++) pips.append(document.createElement('i'));
+    b.append(document.createTextNode(s.name + (plc.cells[k] ? ' ✔' : '')), pips);
+    b.onclick = () => { if (plc.cells[k]) plc.cells[k] = null; plc.sel = k; plc.pv = null; renderPlace(); };
+    $('palette').append(b);
+  });
+  $('orient').textContent = 'Orientation : ' + (plc.horiz ? 'horizontale ↔' : 'verticale ↕');
+  $('btnOk').disabled = !placedAll();
+  renderStatus();
+}
+
+function paintMine(el, grid, shotCells) {                                              // ma flotte + les tirs reçus
+  const shot = new Set(shotCells), sunk = new Set();
+  if (grid) for (let k = 0; k < SHIPS.length; k++) if (cellsOfShip(grid, k).every(i => shot.has(i))) sunk.add(k);
+  el.cells.forEach((b, i) => {
+    const v = grid ? grid[i] : '0';
+    let cls = 'bc';
+    if (v !== '0') cls += ' ship' + (sunk.has(Number(v) - 1) ? ' sunk' : '');
+    if (shot.has(i)) cls += v !== '0' ? ' hit' : ' miss';
+    b.className = cls; b.disabled = true;
+  });
+}
+function paintShots(el, shots, revealGrid, canFire) {                                  // mes tirs + (fin de partie) la flotte adverse révélée
+  const map = new Map(shots.map(s => [s.c, s]));
+  el.cells.forEach((b, i) => {
+    const s = map.get(i);
+    let cls = 'bc';
+    if (s) cls += s.a === null ? ' pending' : s.a === 'm' ? ' miss' : ' hit';
+    else if (revealGrid && revealGrid[i] !== '0') cls += ' reveal';
+    if (!s && canFire) cls += ' fire';
+    b.className = cls; b.disabled = !(canFire && !s);
+  });
+}
+function listFleet(ul, deadIdx) {
+  ul.textContent = '';
+  SHIPS.forEach((s, k) => {
+    const li = document.createElement('li'); li.className = deadIdx.includes(k) ? 'dead' : '';
+    li.append(document.createTextNode(s.name), Object.assign(document.createElement('span'), {textContent:s.len}));
+    ul.append(li);
+  });
+}
+
+function revealFor(seat) {                                                              // flotte adverse visible sur ma grille de tir (fin de partie)
+  if (stage !== 'over') return null;
+  return isOnline() ? (ol.fleetRev[3 - seat] || null) : fleets[3 - seat];
+}
+function canFireNow() { return isOnline() ? (stage === 'play' && GasMP.canPlay() && P.phase === 'shoot' && P.actor === ol.seat) : canFireLocal(); }
+
+function renderPlay() {
+  const me = mySeat(), opp = 3 - me;
+  const mine = P.sh[opp].map(s => s.c);
+  paintMine($('gridMine'), myGrid(), mine);
+  paintShots($('gridShots'), P.sh[me], revealFor(me), canFireNow());
+  listFleet($('listOpp'), P.sunk[opp]);
+  listFleet($('listMine'), P.sunk[me]);
+  const shots = P.sh[me].filter(s => s.a !== null), hits = shots.filter(s => s.a !== 'm').length;
+  $('stats').innerHTML = 'Tirs : <b>' + shots.length + '</b> · touchés : <b>' + hits + '</b><br>Précision : <b>' + (shots.length ? Math.round(100 * hits / shots.length) : 0) + ' %</b>';
+  const ul = $('log'); ul.textContent = '';
+  P.log.slice(-6).reverse().forEach(e => {
+    const li = document.createElement('li'); if (e.a !== 'm') li.className = 'h';
+    li.textContent = nameOf(e.by) + ' → ' + cellName(e.c) + ' : ' + sayAnswer(e.a);
+    ul.append(li);
+  });
+}
+
+function statusText() {
+  if (isOnline()) {
+    if (stage === 'over') return ol.endText || 'Partie terminée';
+    if (!ol.my) return 'Place ta flotte puis valide-la';
+    const opp = 3 - ol.seat;
+    if (GasMP.count() < 2) return '⏳ En attente d’un adversaire… (ta flotte est prête)';
+    if (!GasMP.hasSecret(opp)) return 'En attente de la flotte de ' + GasMP.name(opp) + '…';
+    if (!GasMP.hasSecret(ol.seat)) return 'Engagement de ta flotte…';
+    if (P.phase === 'shoot') return P.actor === ol.seat ? '🎯 À toi de tirer' : '… ' + GasMP.name(P.actor) + ' tire';
+    return P.actor === ol.seat ? 'Tu réponds au tir de ' + GasMP.name(opp) + '…' : 'En attente de la réponse de ' + GasMP.name(P.actor) + '…';
+  }
+  if (stage === 'place') return mode === 'pvp' ? nameOf(viewer) + ' : place ta flotte' : 'Place ta flotte';
+  if (stage === 'over') return lastMsg;
+  if (mode === 'bot') return busy ? 'Le bot tire…' : '🎯 À toi de tirer';
+  return hot.locked ? lastMsg : '🎯 ' + nameOf(viewer) + ' : à toi de tirer';
+}
+function renderStatus() {
+  $('status').textContent = statusText();
+  $('msg').textContent = (stage !== 'place' && !isOnline() && !hot.locked && stage !== 'over') ? lastMsg : $('msg').textContent;
+}
+
+function renderVerif() {
+  const box = $('verif'); box.textContent = '';
+  if (!isOnline() || stage !== 'over') return;
+  for (const s of [1, 2]) {
+    if (s === ol.seat || !GasMP.seatOf(s)) continue;
+    const v = ol.verdict[s], d = document.createElement('div');
+    if (v) { d.className = 'vline ' + (v.ok ? 'ok' : 'bad'); d.textContent = v.ok ? '✔ Flotte de ' + nameOf(s) + ' vérifiée : toutes ses réponses étaient honnêtes.' : '⚠ Triche détectée chez ' + nameOf(s) + ' : ' + v.why + '. (Le résultat de la partie n’est pas modifié.)'; }
+    else if (ol.verifTimeout) { d.className = 'vline wait'; d.textContent = 'La flotte de ' + nameOf(s) + ' n’a pas été révélée : vérification impossible.'; }
+    else { d.className = 'vline wait'; d.textContent = 'Vérification de la flotte de ' + nameOf(s) + ' en cours…'; }
+    box.append(d);
+  }
+}
+
+function render() {
+  if (!P) return;
+  const place = stage === 'place';
+  $('placeBox').hidden = !place; $('playBox').hidden = place;
+  $('placeTitle').textContent = mode === 'pvp' ? nameOf(viewer) + ' : ta flotte' : 'Ta flotte';
+  if (place) renderPlace(); else { renderPlay(); renderStatus(); }
+  $('passBtn').hidden = !(mode === 'pvp' && hot.locked && stage === 'play');
+  if (!$('passBtn').hidden) $('passBtn').textContent = 'Passer l’appareil à ' + nameOf(P.actor) + ' →';
+  $('lost').hidden = !fleetLost();
+  $('hint').textContent = isOnline() ? '🔒 En ligne, chaque flotte est « scellée » par une empreinte (hash SHA-256) publiée avant le premier tir, puis révélée et vérifiée à la fin : mentir sur une réponse se voit.'
+    : mode === 'pvp' ? 'Deux joueurs, un seul écran : l’écran de passage cache les grilles entre chaque tour.' : '';
+  renderVerif();
+}
+
+/* ── Écran de passage ── */
+function showCover(title, text, btn, then) {
+  $('coverTitle').textContent = title; $('coverText').textContent = text; $('coverBtn').textContent = btn;
+  $('cover').hidden = false;
+  $('coverBtn').onclick = () => { hideCover(); then && then(); };
+  setTimeout(() => $('coverBtn').focus(), 0);
+}
+function hideCover() { $('cover').hidden = true; }
+
+/* ── Branchements ── */
+buildGrid($('gridPlace'), placeAt, i => { plc.pv = i >= 0 ? previewAt(i) : null; renderPlace(); });
+buildGrid($('gridShots'), fire);
+buildGrid($('gridMine'));
+$('btnRot').onclick = rotate; $('btnRand').onclick = randomPlacement; $('btnClear').onclick = clearPlacement; $('btnOk').onclick = validatePlacement;
+$('passBtn').onclick = passDevice;
+document.addEventListener('keydown', ev => {                                           // R = rotation (sauf si on écrit dans le chat / un champ)
+  if ((ev.key === 'r' || ev.key === 'R') && stage === 'place' && !/^(INPUT|TEXTAREA|SELECT)$/.test(ev.target.tagName || '') && $('cover').hidden) rotate();
+});
+loadScore(); init();
+
+/* ───────────── MODE EN LIGNE (voir multiplayer.js) ─────────────
+   Place 1 tire en premier. Coups : tir {c: case} ou réponse {a:'m'|'h'|'k0'..'k4', e?:1}.
+   Après un tir la main passe au défenseur ; après une réponse elle reste à celui qui répond (il tire alors). */
+let prevMode = 'bot';
+modeSel.addEventListener('change', () => { if (modeSel.value !== 'online') prevMode = modeSel.value; });
+
+GasMP.register('bataille', {
+  visible: () => true,
+  onEnter() { if (modeSel.value !== 'online') prevMode = modeSel.value; modeSel.value = 'online'; mode = 'online'; },
+  onCancel() { modeSel.value = prevMode; mode = prevMode; },                           // fenêtre fermée sans rejoindre
+  onSessionEnd() { ol.on = false; modeSel.value = prevMode; init(); },                 // on quitte le salon : retour au solo
+  adapter: {
+    first: 1,
+    seatLabels: {1: 'tire en premier'},
+    reset(ctx) {
+      const same = ol.on && ol.id === ctx.id;                                          // simple resynchronisation du même salon : on garde ma flotte / mon brouillon
+      Object.assign(ol, {on:true, id:ctx.id, seat:ctx.seat, commits:{}, revealed:{}, fleetRev:{}, verdict:{}, answering:false, committing:false, committed:false, revSent:false, endText:'', verifTimeout:false});
+      clearTimeout(ol.revTimer);
+      mode = 'online'; ol.on = true;
+      if (!same) { ol.my = loadFleet(ctx.id); plc = newPlc(); }
+      P = newProto(); busy = false; hot = {locked:false}; lastMsg = ''; hideCover();
+      stage = ol.my ? 'play' : 'place';
+      render();
+    },
+    isLegal(d, seat) { return protoLegal(P, d, seat); },
+    applyMove(d, seat) { const out = protoApply(P, d, seat); queueRender(); return out; },
+    canPlay() { return !!P && !P.over && GasMP.hasSecret(1) && GasMP.hasSecret(2); },  // pas de tir avant l'engagement des deux flottes
+    onSecret(seat, c) { ol.commits[seat] = c; queueRender(); },
+    onSecretReveal(seat, r) {
+      ol.revealed[seat] = r;
+      if (seat !== ol.seat) verifyRevealed(seat, r);
+    },
+    onNames() { queueRender(); },
+    onReady() { queueRender(); },
+    onTurn() { queueRender(); },
+    onIdle() { if (!isOnline()) return; tryCommit(); tryAnswer(); queueRender(); },
+    status() { return isOnline() ? statusText() : ''; },
+    endText(r) {
+      if (r.reason !== 'rules') return '';
+      return r.winner === r.seat ? '🏆 Victoire ! (tous les navires adverses coulés)' : '💀 Défaite (ta flotte est coulée)';
+    },
+    onEnd(r) {
+      stage = 'over'; ol.endText = r.text;
+      if (ol.my && !ol.revSent) {                                                      // je révèle MA flotte pour que l'adversaire puisse la vérifier
+        ol.revSent = true;
+        const go = () => GasMP.secretReveal(ol.my.grid, ol.my.salt).catch(() => {});
+        if (r.replay) setTimeout(() => { if (isOnline() && !ol.revealed[ol.seat]) go(); }, 1500); else go();
+      }
+      clearTimeout(ol.revTimer);
+      ol.revTimer = setTimeout(() => { ol.verifTimeout = true; render(); }, 12000);   // l'adversaire n'a rien révélé (parti, plantage…)
+      render();
+    },
+    onLeave() { clearTimeout(ol.revTimer); }
+  }
+});
+</script>
+</body>
+</html>

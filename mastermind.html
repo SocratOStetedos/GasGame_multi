@@ -29,7 +29,7 @@ nav{
 nav a:not(.nav-brand){color:var(--muted);text-decoration:none;font-size:.8rem;font-weight:600;letter-spacing:1px;padding:5px 10px;border:1px solid transparent;border-radius:4px;transition:.2s;text-transform:uppercase;}
 nav a:not(.nav-brand):hover{color:var(--green);border-color:var(--border);}
 .burger{display:none;background:none;border:none;color:var(--green);font-size:1.4rem;cursor:pointer;}
-@media(max-width:700px){
+@media(max-width:1020px){
   .nav-links{display:none;flex-direction:column;position:absolute;top:56px;left:0;right:0;background:rgba(2,2,2,.97);border-bottom:1px solid var(--border);padding:10px;gap:4px;z-index:99;}
   .nav-links.open{display:flex;}
   .burger{display:block;margin-left:auto;}
@@ -171,6 +171,10 @@ select:focus,input:focus{outline:none;border-color:var(--green);}
 
 .color-names{display:none;}
 </style>
+<style>/* menu à 8 jeux */
+.nav-links a{white-space:nowrap;}
+@media(min-width:1021px) and (max-width:1400px){nav{padding-left:14px;padding-right:14px;}nav .nav-links{gap:2px;}nav .nav-links a{padding:5px 6px;font-size:.72rem;letter-spacing:0;}}
+</style>
 </head>
 <body>
 
@@ -183,6 +187,9 @@ select:focus,input:focus{outline:none;border-color:var(--green);}
     <a href="puissance4.html">Puissance 4</a>
     <a href="pendu.html">Pendu</a>
     <a href="echecs_dames.html">Échecs & Dames</a>
+    <a href="bataille.html">Bataille Navale</a>
+    <a href="colonnes.html">Colonnes</a>
+    <a href="couleurs.html">Couleurs</a>
   </div>
 </nav>
 
